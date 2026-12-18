@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Curva analítica</title>
+<meta name="claude:search" content="Ferramenta em português para montar curvas de calibração (curvas analíticas) em química. A pessoa digita ou cola padrões e leituras, em até quatro retas, e recebe regressão linear, R², LOD, LOQ, resíduos e a concentração das amostras. O gráfico é personalizável e sai em PNG, JPG ou SVG. Outra área faz teste t, F, ANOVA com Tukey, Grubbs e Shapiro-Wilk. Tons de verde-sálvia, rosado e grafite. Também chamada de calibration curve maker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<style>
+/* Paleta: sálvia #9EB2A4, cinza-oliva #BBBFB4, rosado #F5E4DE, gelo #F1EEED, grafite #262626. Cubetas ganham cor com a concentração. */
+:root{color-scheme:light dark;--bg:light-dark(#F1EEED,#262626);--ink:light-dark(#262626,#F1EEED);--soft:color-mix(in srgb,var(--ink) 82%,var(--bg));--tint:light-dark(#F5E4DE,#4a514c);--pale:light-dark(#9EB2A4,#39403b);--btn:light-dark(#BBBFB4,#4a514c);--line:light-dark(#BBBFB4,#5d625a);--edge:light-dark(#7b7e77,#BBBFB4);--main:light-dark(#262626,#9EB2A4);--on:light-dark(#F1EEED,#262626);--hot:light-dark(#F5E4DE,#9EB2A4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:800;letter-spacing:-.02em}h2{font-size:26px;line-height:1.1;font-weight:800;letter-spacing:-.01em}h3{font-size:17px;font-weight:700}
+.band{padding:clamp(20px,3vw,40px) max(16px,calc((100vw - 1240px)/2))}
+button,select,input{font:inherit;color:inherit;min-height:44px;border:1px solid var(--edge);border-radius:6px;background:var(--bg);padding:0 12px;max-width:100%}
+button{cursor:pointer;font-weight:500;background:var(--btn);border-color:transparent}button:hover{background:var(--pale)}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--main);color:var(--on);font-weight:700}button.main:hover{background:var(--main);opacity:.88}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.scroll{overflow-x:auto}
+small,.note{font-size:14px;color:var(--soft)}
+input[type=checkbox]{min-height:0;width:20px;height:20px;accent-color:var(--main);margin:0;flex:none}
+input[type=color]{padding:4px;width:100%}
+sup,sub{font-size:.65em;line-height:0}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--tint);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px 40px;align-items:end;padding-bottom:0!important}
+header>div:first-child{padding-bottom:clamp(20px,3vw,36px)}header p{margin:10px 0 16px;max-width:44ch}
+header button{background:transparent;border-color:currentColor}
+#cuv{display:block;width:100%;height:190px}
+@media(max-width:760px){header{grid-template-columns:minmax(0,1fr)}header>div:first-child{padding-bottom:0}#cuv{height:130px}}
+</style>
+<header class="band">
+  <div>
+    <h1>Curva analítica</h1>
+    <p>Digite ou cole seus padrões e leituras. O gráfico, a regressão e as amostras são recalculados na hora.</p>
+    <div class="row"><button id="undo">Desfazer</button><button id="redo">Refazer</button><button id="blank">Nova curva</button><button id="demo">Ver exemplo</button></div>
+  </div>
+  <svg id="cuv" role="img" aria-label="Cubetas dos padrões, com cor proporcional ao sinal"></svg>
+</header>
+<style>
+nav{background:var(--main);color:var(--on);display:flex;gap:4px;padding-block:0!important;overflow-x:auto}
+nav button{background:none;color:inherit;border:0;border-radius:0;min-height:52px;flex:none;padding:0 16px;font-weight:700}nav button:hover{background:#8885}
+nav button[aria-current=page]{background:var(--bg);color:var(--ink)}nav :focus-visible{outline-color:currentColor;outline-offset:-5px}
+</style>
+<nav class="band" aria-label="Áreas"><button id="n-curva">Curva analítica</button><button id="n-testes">Testes estatísticos</button></nav>
+<div id="v-curva">
+
+<style>
+.work{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,13fr);gap:32px;align-items:start}
+.work>section:last-child{position:sticky;top:12px}
+#tabs{display:flex;gap:4px;border-bottom:2px solid var(--ink);margin-bottom:16px;overflow-x:auto}
+#tabs button{border:0;background:none;border-radius:6px 6px 0 0;padding:0 14px;flex:none}#tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:700}
+.grid td,.grid th{padding:3px;text-align:left;font-weight:500;font-size:14px}.grid{border-collapse:collapse;width:100%}
+.grid input:not([type=checkbox]){width:100%;min-width:66px;padding:0 8px;font-variant-numeric:tabular-nums}.grid td.nm input{min-width:120px}
+.grid td:last-child button{padding:0;width:44px;border:0;background:none;font-size:20px;color:var(--soft)}.grid tr.off input:not([type=checkbox]){text-decoration:line-through;opacity:.5}
+input.bad{border:2px dashed var(--ink)!important;background:var(--tint)}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.opts label{display:grid;gap:4px;font-size:14px;font-weight:500;align-content:end}.opts label>input,.opts label>select{width:100%;font-size:16px;font-weight:400}
+.opts label.ck{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}.opts .w{grid-column:1/-1}.opts h3{grid-column:1/-1;margin-top:10px}
+.opts label.ck>input{width:20px}
+.ser{margin-bottom:12px}.ser button[aria-pressed]{background:none;border-color:var(--edge);display:flex;align-items:center;gap:8px}.ser button[aria-pressed=true]{background:var(--main);color:var(--on);font-weight:700;border-color:var(--main)}.ser i{width:16px;height:16px;border-radius:50%;border:2px solid #fff;flex:none}
+#sed{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px auto;gap:8px;align-items:end;margin-bottom:12px}#sed:empty{display:none}#sed label{font-size:14px;font-weight:500;display:grid;gap:4px}#sed input{width:100%}@media(max-width:480px){#sed{grid-template-columns:minmax(0,1fr) 60px 60px}#sed button{grid-column:1/-1}}
+.grid select{min-width:110px}.res .tab td,.res .tab th{border-color:var(--edge)}
+#paper,.paper{background:#fff;border:1px solid var(--line);border-radius:4px;display:grid;place-items:center;padding:8px}
+#paper.alpha{background:repeating-conic-gradient(#e9e9e9 0 25%,#fff 0 50%) 0 0/20px 20px}
+#paper svg,.paper svg{display:block;max-width:100%;height:auto}
+.exp{margin-top:12px}.exp .main{flex:1 1 170px}.exp select{flex:0 1 auto}.exp label{display:flex;gap:8px;align-items:center;min-height:44px}
+#msg{min-height:24px;margin-top:6px}
+@media(max-width:860px){.work{grid-template-columns:minmax(0,1fr)}.work>section:last-child{position:static;order:-1}}
+</style>
+<main class="band work">
+  <section aria-label="Dados e opções">
+    <div id="tabs" role="tablist"></div>
+    <div id="p-std" role="tabpanel">
+      <div class="row ser" id="ser"></div>
+      <div id="sed"></div>
+      <div class="scroll"><table class="grid" id="tstd"></table></div>
+      <div class="row" style="margin:12px 0"><button id="addR">Adicionar nível</button><button id="addC">Mais uma leitura</button><button id="delC">Menos uma leitura</button><button id="pick">Abrir CSV</button><input type="file" id="file" accept=".csv,.txt,.tsv" hidden></div>
+      <p class="note">Cole direto do Excel em qualquer célula. Desmarque um nível para tirá-lo do ajuste. Vírgula ou ponto decimal funcionam.</p>
+      <p class="note" id="demoNote">Dados de exemplo, simulados: ferro com 1,10-fenantrolina em 510 nm.</p>
+    </div>
+    <div id="p-sam" role="tabpanel" hidden>
+      <div class="scroll"><table class="grid" id="tsam"></table></div>
+      <div class="row" style="margin:12px 0"><button id="addS">Adicionar amostra</button></div>
+      <p class="note">O fator de diluição multiplica a concentração lida na curva. Use 10 para uma diluição 1:10.</p>
+    </div>
+    <div id="p-fit" role="tabpanel" class="opts" hidden></div>
+    <div id="p-look" role="tabpanel" class="opts" hidden></div>
+  </section>
+  <section aria-label="Gráfico">
+    <div id="paper"></div>
+    <div class="row exp">
+      <button class="main" id="save">Baixar imagem</button>
+      <select id="fmt" aria-label="Formato"><option value="png">PNG</option><option value="jpg">JPG</option><option value="svg">SVG (vetor)</option></select>
+      <select id="dpi" aria-label="Resolução"><option value="150">150 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select>
+      <label><input type="checkbox" id="alpha">Fundo transparente</label>
+    </div>
+    <p class="note" id="msg" role="status"></p>
+  </section>
+</main>
+
+<style>
+.res{background:var(--pale)}
+#eq{font-size:clamp(28px,4.6vw,48px);font-weight:800;line-height:1.15;letter-spacing:-.02em;margin:8px 0 24px;overflow-wrap:anywhere}#eq i{font-weight:700}
+#key{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:30px 28px;margin-bottom:36px}#key b{display:block;font-size:26px;line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums}#key span{font-size:14px}
+#key .lim{background:var(--hot);color:#262626;border-radius:6px;padding:10px 14px;margin:-10px 0 -10px -14px}#key .lim span{color:inherit}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px}@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+#resid{display:block;width:100%;height:230px;margin-top:10px}
+#chk{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:12px}#chk b{display:block}#chk li{padding-left:30px;position:relative}#chk svg{position:absolute;left:0;top:3px;width:18px;height:18px}
+.tab{width:100%;border-collapse:collapse;margin-top:14px;font-variant-numeric:tabular-nums}.tab th,.tab td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}.tab th{font-size:14px;color:var(--soft);font-weight:500}.tab .big{font-weight:800;font-size:18px}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 9em}.stack td::before{content:attr(data-l);float:left;width:8.5em;margin-left:-9em;color:var(--soft);font-weight:400}.tab .big{font-size:16px}#tabs button{padding:0 9px}}
+dialog{border:0;border-radius:8px;background:var(--bg);color:var(--ink);max-width:min(720px,94vw);padding:20px}dialog img{max-width:100%;display:block;background:#fff;margin:12px 0}dialog::backdrop{background:#0009}
+details{max-width:75ch}summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}details p{margin-bottom:10px}
+</style>
+<section class="band res">
+  <h2>Equação da reta</h2>
+  <div class="row ser" id="ser2" style="margin:14px 0 0"></div>
+  <div id="eq"></div>
+  <div id="key"></div>
+  <div class="two">
+    <div><h3>Resíduos por concentração</h3><svg id="resid" role="img" aria-label="Gráfico de resíduos"></svg></div>
+    <div><h3>Verificação do ajuste</h3><ul id="chk"></ul></div>
+  </div>
+  <div id="cmp" style="margin-top:36px"></div>
+</section>
+<section class="band">
+  <div class="row" style="justify-content:space-between"><h2>Concentração das amostras</h2><div class="row"><button id="copy">Copiar resultados</button><button id="csv">Baixar CSV</button></div></div>
+  <div id="out"></div>
+  <details style="margin-top:28px"><summary>Como os valores são calculados</summary>
+    <p>A regressão usa mínimos quadrados sobre cada leitura individual, não sobre as médias. Com ponderação, os pesos são 1/x ou 1/x² e níveis com concentração zero saem do ajuste.</p>
+    <p>LOD = 3,3 σ/|b| e LOQ = 10 σ/|b|, em que b é a inclinação e σ é a estimativa escolhida na aba Ajuste (abordagem da ICH Q2). Com ponderação, o desvio residual é o estimado para o menor nível.</p>
+    <p>A incerteza das amostras é t(95%) × s(x₀), que considera as replicatas da amostra e o erro da regressão. Ela não inclui preparo de padrões, diluições nem recuperação.</p>
+    <p>Com mais de uma reta, cada uma tem sua própria regressão. A comparação de inclinações usa um teste t com as variâncias de cada ajuste; p abaixo de 0,05 indica inclinações diferentes. O desvio do branco, se usado, vale para todas.</p>
+    <p>Passando pela origem, R² é calculado em torno da média, para ser comparável ao ajuste com intercepto. Confira os resultados com um método já validado antes de usá-los na rotina.</p>
+  </details>
+</section>
+</div>
+
+<style>
+#tgrp td button[data-gx]{width:100%;font-size:14px;background:var(--btn);color:inherit}#t-desc{margin:4px 0 16px}#tgrp input{min-width:84px}#tgrp .nmr input{font-weight:700}#tgrp th{width:34px;color:var(--soft)}
+#t-ttl{font-size:clamp(26px,4vw,42px);line-height:1.12;max-width:26ch}#t-txt{margin:12px 0 28px;max-width:70ch}
+#t-key{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:24px 28px}#t-key b{display:block;font-size:26px;line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums}#t-key span{font-size:14px}
+#t-key .lim{background:var(--hot);color:#262626;border-radius:6px;padding:10px 14px;margin:-10px 0 -10px -14px}
+.chk{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:12px}.chk b{display:block}.chk li{padding-left:30px;position:relative}.chk svg{position:absolute;left:0;top:3px;width:18px;height:18px}
+</style>
+<div id="v-testes" hidden>
+<main class="band work">
+  <section aria-label="Teste e dados">
+    <div class="row ser" id="t-kind" role="group" aria-label="Teste"></div>
+    <p id="t-desc"></p>
+    <div class="opts" id="t-opt" style="margin-bottom:16px"></div>
+    <div class="scroll"><table class="grid" id="tgrp"></table></div>
+    <div class="row" style="margin:12px 0"><button id="gR">Adicionar linha</button><button id="gC">Adicionar grupo</button><button id="gI">Trazer amostras da curva</button></div>
+    <p class="note">Cada coluna é um grupo e cada linha, uma replicata. Cole direto do Excel, com ou sem os nomes dos grupos na primeira linha.</p>
+    <p class="note" id="t-ex">Dados de exemplo, simulados: ferro na mesma amostra por três métodos.</p>
+  </section>
+  <section aria-label="Gráfico dos grupos">
+    <div id="paper2" class="paper"></div>
+    <div class="row exp"><button class="main" id="save2">Baixar imagem</button>
+      <select id="fmt2" aria-label="Formato"><option value="png">PNG</option><option value="jpg">JPG</option><option value="svg">SVG (vetor)</option></select>
+      <select id="dpi2" aria-label="Resolução"><option value="150">150 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select></div>
+    <p class="note">Cores, fonte e tamanho seguem a aba Aparência da curva.</p>
+    <p class="note" id="msg2" role="status"></p>
+  </section>
+</main>
+<section class="band res">
+  <h2 id="t-ttl"></h2><p id="t-txt"></p>
+  <div id="t-key"></div>
+  <div id="t-tab"></div>
+  <h3 style="margin-top:36px">Condições do teste</h3><ul class="chk" id="t-chk"></ul>
+</section>
+<section class="band">
+  <div class="row" style="justify-content:space-between"><h2>Resumo dos grupos</h2><div class="row"><button id="copy2">Copiar resultados</button><button id="csv2">Baixar CSV</button></div></div>
+  <div id="t-sum"></div>
+  <details style="margin-top:28px"><summary>Como os testes são calculados</summary>
+    <p>Um resultado não significativo não prova que os grupos são iguais. Ele indica só que os dados não mostram diferença ao nível escolhido.</p>
+    <p>O teste t de duas amostras usa Welch por padrão, que não exige variâncias iguais. O teste F divide a maior variância pela menor no caso bilateral e usa α/2 em cada lado.</p>
+    <p>A ANOVA tem um fator. As comparações usam Tukey-Kramer, com p e intervalos já ajustados para o número de pares. A igualdade de variâncias é verificada por Brown-Forsythe.</p>
+    <p>Dixon (teste Q) compara a distância entre o valor suspeito e seu vizinho mais próximo com a amplitude total. Os valores críticos são os de Rorabacher (1991), bilaterais, de 3 a 10 leituras. Com poucas leituras o teste tem pouco poder e só detecta desvios grandes.</p>
+    <p>Grubbs procura um único valor discrepante por vez, é bilateral e supõe dados normais. Shapiro-Wilk usa o algoritmo de Royston e detecta pouco com menos de 8 leituras.</p>
+  </details>
+</section>
+</div>
+<dialog id="dlg"><h3>Salve a imagem</h3><p class="note">O download direto não está disponível aqui. Clique com o botão direito, ou toque e segure, e escolha salvar.</p><img id="dimg" alt="Curva analítica exportada"><button id="dx">Fechar</button></dialog>
+
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const LOOK={
+ pub:{font:'Arial',fs:11,cp:'#000000',cl:'#000000',ca:'#000000',shape:'circ',ms:7,lw:1.2,frame:'box',tick:'in',grid:false,band:false},
+ cor:{font:'Arial',fs:11,cp:'#262626',cl:'#9EB2A4',ca:'#262626',shape:'circ',ms:8,lw:2.6,frame:'L',tick:'out',grid:true,band:false},
+ rel:{font:'Times New Roman',fs:12,cp:'#262626',cl:'#262626',ca:'#262626',shape:'sq',ms:7,lw:1.2,frame:'box',tick:'out',grid:true,band:false},
+ sli:{font:'Arial',fs:16,cp:'#262626',cl:'#9EB2A4',ca:'#262626',shape:'circ',ms:11,lw:4,frame:'L',tick:'out',grid:false,band:true}};
+const OPT={title:'',xl:'Concentração',xu:'mg L^{-1}',yl:'Absorbância',yu:'',w:'none',zero:false,sig:'res',sb:'',dig:4,dec:',',
+ ...LOOK.cor,preset:'cor',pm:'ind',eq:true,r2:true,leg:true,epos:'auto',lod:true,sam:true,off:true,pred:false,rp:false,W:150,H:105,x0:'',x1:'',y0:'',y1:''};
+const demo=()=>({nr:3,ex:true,tab:'std',o:{...OPT},std:[['0','0,003','0,002','0,004'],['0,5','0,101','0,104','0,099'],['1','0,203','0,199','0,206'],['2','0,398','0,405','0,401'],['3','0,597','0,603','0,592'],['4','0,801','0,794','0,806']].map(r=>({on:true,x:r[0],y:r.slice(1)})),
+ sam:[['Água de poço','1','0,312','0,315','0,310'],['Água mineral','1','0,058','0,061','0,060'],['Suplemento','10','0,655','0,649','0,652']].map(r=>({n:r[0],d:r[1],y:r.slice(2)}))});
+const empty=()=>({nr:3,ex:false,tab:'std',o:{...S.o,title:'',xl:'Concentração',yl:'Sinal',yu:'',x0:'',x1:'',y0:'',y1:'',sb:''},std:Array.from({length:6},()=>({on:true,x:'',y:['','','']})),sam:[{n:'Amostra 1',d:'1',y:['','','']}]});
+let S=demo(),F=null,dl=null,past=[],fut=[],lastKey='',lastT=0;
+
+/* ---------- números ---------- */
+const P=s=>{s=String(s??'').trim().replace(/[\s\u00a0]/g,'').replace('−','-');if(!s)return null;
+  const c=s.lastIndexOf(','),d=s.lastIndexOf('.');
+  if(c>-1&&d>-1)s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else s=s.replace(',','.');
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)?+s:NaN};
+const ok=v=>v!==null&&Number.isFinite(v),loc=s=>s.replace('-','−').replace('.',S.o.dec);
+const Z=(r,k)=>k?((r.z??=[])[k-1]??={on:true,y:[]}):r;
+const num=(v,n=+S.o.dig)=>{if(!Number.isFinite(v))return'—';if(v===0)return'0';const e=Math.floor(Math.log10(Math.abs(v)));
+  if(e<-4||e>5){const[a,b]=v.toExponential(n-1).split('e');return loc(a)+' × 10^{'+loc(String(+b))+'}'}return loc(v.toFixed(Math.max(0,n-1-e)))};
+const r2s=v=>{if(!Number.isFinite(v))return'—';let d=4;while(d<8&&v<1&&+v.toFixed(d)===1)d++;return loc(v.toFixed(d))};
+const pm=(x,u)=>{if(!(u>0))return num(x);const e=Math.floor(Math.log10(u)),d=1-e;if(e<-6||Math.abs(x)>=1e6)return num(x)+' ± '+num(u,2);return loc(x.toFixed(Math.max(0,d)))+' ± '+loc(u.toFixed(Math.max(0,d)))};
+const mean=a=>a.reduce((s,v)=>s+v,0)/a.length,sd=a=>{if(a.length<2)return 0;const m=mean(a);return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1))};
+const lg=z=>{const c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,.001208650973866179,-5.395239384953e-6];let y=z,t=z+5.5,s=1.000000000190015;t-=(z+.5)*Math.log(t);for(const k of c)s+=k/++y;return-t+Math.log(2.5066282746310005*s/z)};
+const cf=(a,b,x)=>{let c=1,d=1-(a+b)*x/(a+1);d=1/(Math.abs(d)<1e-300?1e-300:d);let h=d;for(let m=1;m<500;m++){for(const q of[m*(b-m)*x/((a+2*m-1)*(a+2*m)),-(a+m)*(a+b+m)*x/((a+2*m)*(a+2*m+1))]){d=1+q*d;d=1/(Math.abs(d)<1e-300?1e-300:d);c=1+q/c;if(Math.abs(c)<1e-300)c=1e-300;h*=d*c}if(Math.abs(d*c-1)<1e-13)break}return h};
+const ib=(a,b,x)=>{if(x<=0)return 0;if(x>=1)return 1;const f=Math.exp(lg(a+b)-lg(a)-lg(b)+a*Math.log(x)+b*Math.log(1-x));return x<(a+1)/(a+b+2)?f*cf(a,b,x)/a:1-f*cf(b,a,1-x)/b};
+const tp=(t,n)=>ib(n/2,.5,n/(n+t*t)); // p bicaudal
+const tqp=(q,n)=>{let a=0,b=1e6;for(let i=0;i<110;i++){const m=(a+b)/2;tp(m,n)>q?a=m:b=m}return(a+b)/2}; // q = área nas duas caudas
+const fsf=(x,a,b)=>x<=0?1:ib(b/2,a/2,b/(b+a*x));
+const fqt=(q,a,b)=>{let l=-30,h=30;for(let i=0;i<90;i++){const m=(l+h)/2;fsf(Math.exp(m),a,b)>q?l=m:h=m}return Math.exp((l+h)/2)};
+const phi=x=>Math.exp(-x*x/2)/2.5066282746310002;
+const Phi=x=>{if(x>8)return 1;if(x<-8)return 0;let t=x,s=x;for(let i=3;i<400;i+=2){t*=x*x/i;s+=t;if(Math.abs(t)<1e-17)break}return Math.min(1,Math.max(0,.5+s*phi(x)))};
+const ppf=p=>{let a=-8,b=8;for(let i=0;i<60;i++){const m=(a+b)/2;Phi(m)<p?a=m:b=m}return(a+b)/2};
+let PT=null;const Pq=x=>{if(!PT){PT=new Float64Array(8502);for(let i=0;i<8502;i++)PT[i]=Phi(-8.5+i*.002)}if(x<=-8.5)return 0;if(x>=8.5)return 1;const u=(x+8.5)/.002,i=u|0;return PT[i]+(PT[i+1]-PT[i])*(u-i)};
+const ptuk=(q,k,v)=>{if(q<=0)return 1;const S1=1+10/Math.sqrt(2*v),N=120,Nz=120,c=Math.log(2)+v/2*Math.log(v/2)-lg(v/2);let o=0;
+  for(let i=1;i<=N;i++){const s=S1*i/N,f=Math.exp(c+(v-1)*Math.log(s)-v*s*s/2);if(f<1e-14)continue;let w=0;for(let j=0;j<=Nz;j++){const z=-8+16*j/Nz;w+=(j===0||j===Nz?1:j%2?4:2)*phi(z)*(Pq(z)-Pq(z-q*s))**(k-1)}o+=(i===N?1:i%2?4:2)*f*k*w*(16/Nz/3)}
+  if(v===1)o+=0;return Math.min(1,Math.max(0,1-o*S1/N/3))};
+const qc={},qtuk=(a,k,v)=>qc[[a,k,v]]??=(()=>{let l=0,h=10;while(ptuk(h,k,v)>a&&h<1e4)h*=2;for(let i=0;i<32;i++){const m=(l+h)/2;ptuk(m,k,v)>a?l=m:h=m}return(l+h)/2})();
+const poly=(c,x)=>c.reduceRight((s,v)=>s*x+v,0);
+const shap=v=>{const n=v.length,x=[...v].sort((a,b)=>a-b),mu=mean(x),SS=x.reduce((s,t)=>s+(t-mu)**2,0);if(n<3||!(SS>0))return null;const h=n>>1,m=Array.from({length:h},(_,i)=>ppf((i+.625)/(n+.25))),a=[];
+  if(n===3)a[0]=Math.SQRT1_2;else{const q=2*m.reduce((s,t)=>s+t*t,0),u=1/Math.sqrt(n),a1=poly([0,.221157,-.147981,-2.07119,4.434685,-2.706056],u)-m[0]/Math.sqrt(q);let i1=1,f;a[0]=a1;
+    if(n>5){a[1]=-m[1]/Math.sqrt(q)+poly([0,.042981,-.293762,-1.752461,5.682633,-3.582633],u);i1=2;f=Math.sqrt((q-2*m[0]**2-2*m[1]**2)/(1-2*a1**2-2*a[1]**2))}else f=Math.sqrt((q-2*m[0]**2)/(1-2*a1**2));for(let i=i1;i<h;i++)a[i]=-m[i]/f}
+  const W=Math.min(1,a.reduce((s,t,i)=>s+t*(x[n-1-i]-x[i]),0)**2/SS);if(n===3)return{W,p:Math.max(0,6/Math.PI*(Math.asin(Math.sqrt(W))-Math.asin(Math.sqrt(.75))))};
+  let y=Math.log(1-W),e,d;const l=Math.log(n);if(n<=11){const g=poly([-2.273,.459],n);if(y>=g)return{W,p:0};y=-Math.log(g-y);e=poly([.544,-.39978,.025054,-6.714e-4],n);d=Math.exp(poly([1.3822,-.77857,.062767,-.0020322],n))}else{e=poly([-1.5861,-.31082,-.083751,.0038915],l);d=Math.exp(poly([-.4803,-.082676,.0030302],l))}
+  return{W,p:Phi(-(y-e)/d)}};
+const grub=(v,al)=>{const n=v.length,m=mean(v),s=sd(v);if(n<3||!(s>0))return null;let i=0;v.forEach((x,j)=>{if(Math.abs(x-m)>Math.abs(v[i]-m))i=j});const G=Math.abs(v[i]-m)/s,t=tqp(al/n,n-2),gc=(n-1)/Math.sqrt(n)*Math.sqrt(t*t/(n-2+t*t)),q=(n-1)**2-n*G*G;return{G,gc,i,p:q<=1e-12?0:Math.min(1,n*tp(Math.sqrt(n*(n-2)*G*G/q),n-2))}};
+const aov=gs=>{const al=gs.flat(),m=mean(al),k=gs.length,n=al.length,sb=gs.reduce((s,g)=>s+g.length*(mean(g)-m)**2,0),sw=gs.reduce((s,g)=>{const q=mean(g);return s+g.reduce((a,x)=>a+(x-q)**2,0)},0),F=sb/(k-1)/(sw/(n-k));return{sb,sw,k1:k-1,k2:n-k,F,p:fsf(F,k-1,n-k),ms:sw/(n-k)}};
+const med=v=>{const a=[...v].sort((x,y)=>x-y),h=a.length>>1;return a.length%2?a[h]:(a[h-1]+a[h])/2},bf=gs=>aov(gs.map(g=>{const c=med(g);return g.map(x=>Math.abs(x-c))}));
+const tq=n=>{let a=0,b=1e3;for(let i=0;i<80;i++){const m=(a+b)/2;tp(m,n)>.05?a=m:b=m}return(a+b)/2};
+
+/* ---------- regressão ---------- */
+function fit(all,wt,zero){
+  let pts=all.filter(p=>wt==='none'||p.x>0);const n=pts.length,k=zero?1:2;
+  if(new Set(pts.map(p=>p.x)).size<(zero?1:2)||pts.every(p=>p.x===0))return null;
+  const raw=x=>wt==='x'?1/x:wt==='x2'?1/x**2:1,wm=mean(pts.map(p=>raw(p.x))),w=x=>raw(x)/wm;
+  const ls=ys=>{let W=0,X=0,Y=0,A=0,B=0;pts.forEach((p,i)=>{const q=w(p.x);W+=q;X+=q*p.x;Y+=q*ys[i]});const xb=zero?0:X/W,yb=zero?0:Y/W;pts.forEach((p,i)=>{const q=w(p.x);A+=q*(p.x-xb)*(ys[i]-yb);B+=q*(p.x-xb)**2});return{b:A/B,a:zero?0:yb-A/B*xb,W,xb,yb,Sxx:B,ym:Y/W}};
+  const ys=pts.map(p=>p.y),f=ls(ys),r=pts.map(p=>p.y-f.a-f.b*p.x);
+  const sse=r.reduce((s,v,i)=>s+w(pts[i].x)*v*v,0),sst=pts.reduce((s,p)=>s+w(p.x)*(p.y-f.ym)**2,0),df=n-k;
+  const s=df>0?Math.sqrt(sse/df):NaN,lo=Math.min(...pts.map(p=>p.x)),hi=Math.max(...pts.map(p=>p.x)),t=df>0?tq(df):NaN;
+  const wAt=x=>wt==='none'?1:w(Math.max(x,lo)),h=x=>(zero?0:1/f.W)+(x-f.xb)**2/f.Sxx;
+  // curvatura: teste t do termo quadrático
+  let pc=NaN;if(df>1&&new Set(pts.map(p=>p.x)).size>k&&sse>0){const g=ls(pts.map(p=>p.x**2)),z=pts.map(p=>p.x**2-g.a-g.b*p.x);let A=0,B=0;z.forEach((v,i)=>{const q=w(pts[i].x);A+=q*v*r[i];B+=q*v*v});if(B>1e-12*f.Sxx){const e=sse-A*A/B;pc=e>0?tp(Math.sqrt((sse-e)/(e/(df-1))),df-1):0}}
+  return{...f,pts,n,df,r,s,t,lo,hi,h,wAt,zero,pc,R2:1-sse/sst,sb:s/Math.sqrt(f.Sxx),sa:zero?NaN:s*Math.sqrt(h(0)),
+    z:r.map((v,i)=>v*Math.sqrt(w(pts[i].x))/s),s0:s/Math.sqrt(wAt(lo)),
+    inv(y,m){const x=(y-f.a)/f.b;return{x,u:s/Math.abs(f.b)*Math.sqrt(1/(m*wAt(x))+h(x))}}};
+}
+window.calib={fit,tq,P};
+const MONO=/^#(000000|262626)$/;
+const look=k=>{const o=S.o,q=S.ser[k];if(!k)return{cp:o.cp,cl:o.cl,sh:o.shape,fill:o.cp,dash:''};
+  const m=MONO.test(o.cl),d=[['#a85f48','#d9a08d'],['#5a6a8f','#a3b0cf'],['#85742f','#cdbe82']][k-1],cp=q.c||(m?o.cp:d[0]);
+  return{cp,cl:q.l||(m?o.cl:d[1]),sh:['circ','tri','sq','dia'].filter(v=>v!==o.shape)[k-1],fill:m&&!q.c&&k%2?'#ffffff':cp,dash:m&&!q.l?['7 4','2 3','9 3 2 3'][k-1]:''}};
+function calc(){
+  const o=S.o,se=S.ser.map((q,k)=>{const all=[],off=[];S.std.forEach((r,i)=>{const x=P(r.x),c=Z(r,k);if(!ok(x))return;c.y.slice(0,S.nr).forEach(v=>{const y=P(v);if(ok(y))(c.on?all:off).push({x,y,i})})});
+    const f=fit(all,o.w,o.zero),t={k,n:q.n.trim()||`Reta ${k+1}`,all,off,F:f,lod:NaN,loq:NaN,sig:'',...look(k)};
+    if(f&&f.b!==0&&Number.isFinite(f.b)){let v=f.s0;t.sig='desvio residual';const b=P(o.sb);
+      if(o.sig==='int'&&!f.zero){v=f.sa;t.sig='desvio do intercepto'}
+      if(o.sig==='bra'){v=ok(b)&&b>0?b:NaN;t.sig='desvio do branco'}
+      t.lod=3.3*v/Math.abs(f.b);t.loq=10*v/Math.abs(f.b)}
+    return t}),sam=[];
+  S.sam.forEach(a=>{const q=se[a.k|0]??se[0],f=q.F;if(!f||!f.b||!Number.isFinite(f.b))return;const y=a.y.slice(0,S.nr).map(P).filter(ok);if(!y.length)return;const d=a.d.trim()===''?1:P(a.d),m=mean(y),v=f.inv(m,y.length);
+    const bad=!ok(d)||d<=0,st=bad?'Fator de diluição inválido':v.x<q.lod?'Abaixo do LOD':v.x<q.loq?'Entre LOD e LOQ, não quantificar':v.x>f.hi?'Acima do maior padrão, dilua':v.x<f.lo?'Abaixo do menor padrão':'Dentro da faixa';
+    sam.push({n:a.n||'Sem nome',y:m,sd:sd(y),m:y.length,x:v.x,u:v.u*f.t,d:bad?NaN:d,st,good:st==='Dentro da faixa',q})});
+  const c=se[S.cur];F=c.F;return{se,sam,all:c.all,off:c.off,lod:c.lod,loq:c.loq,sig:c.sig}}
+
+/* ---------- texto com ^{} _{} e *itálico* ---------- */
+const tok=t=>[...String(t).matchAll(/([\^_])\{([^}]*)\}|\*([^*]+)\*|[^^_*]+|[\^_*]/g)].map(m=>m[1]?[m[1],m[2]]:m[3]?['i',m[3]]:['',m[0]]);
+const html=t=>tok(t).map(([k,s])=>k==='^'?`<sup>${esc(s)}</sup>`:k==='_'?`<sub>${esc(s)}</sub>`:k==='i'?`<i>${esc(s)}</i>`:esc(s)).join('');
+const plain=t=>tok(t).map(([k,s])=>k==='^'?[...s].map(c=>({'-':'⁻','−':'⁻',0:'⁰',1:'¹',2:'²',3:'³',4:'⁴',5:'⁵',6:'⁶',7:'⁷',8:'⁸',9:'⁹'})[c]??c).join(''):s).join('');
+const rich=(t,fs)=>{let back=0;return tok(t).map(([k,s])=>{const up=k==='^'?-.38*fs:k==='_'?.2*fs:0,dy=up-back;back=up;return`<tspan${dy?` dy="${dy.toFixed(2)}"`:''}${k==='^'||k==='_'?` font-size="${(fs*.7).toFixed(2)}"`:''}${k==='i'?' font-style="italic"':''}>${esc(k==='^'||k==='_'?s.replace(/-/g,'−'):s.replace(/(^|[\s(=])-(?=[\d.,])/g,'$1−'))}</tspan>`}).join('')};
+const cx=document.createElement('canvas').getContext('2d');
+const wid=(t,fs,font,b='')=>{let w=0;for(const[k,s]of tok(t)){cx.font=`${k==='i'?'italic ':''}${b} ${k==='^'||k==='_'?fs*.7:fs}px "${font}"`;w+=cx.measureText(s).width}return w};
+const step=(r,n)=>{const a=r/n,e=10**Math.floor(Math.log10(a)),f=a/e;return(f<1.5?1:f<3?2:f<7?5:10)*e};
+const ticks=(a,b,n)=>{const s=step(b-a,n),o=[];for(let i=Math.ceil(a/s-1e-9);i*s<=b+s*1e-9;i++)o.push(i*s);const m=Math.max(Math.abs(a),Math.abs(b)),e=Math.floor(Math.log10(m)),p=e>=5||e<=-4?e:0,d=Math.max(0,-Math.floor(Math.log10(s/10**p)+1e-9));return{o,p,f:v=>loc((Math.abs(v)<s/1e6?0:v/10**p).toFixed(d))}};
+const lab=(l,u)=>l+(u.trim()?` (${u})`:'');
+const eqn=(F_=F)=>eqf(F_);
+const eqf=F=>F.zero?`*y* = ${num(F.b)}*x*`:`*y* = ${num(F.b)}*x* ${F.a<0?'−':'+'} ${num(Math.abs(F.a))}`;
+
+/* ---------- gráfico ---------- */
+function chart(R,bg,hd=0){
+  const o=S.o,k=96/25.4,lim=(v,a,b,d)=>{v=P(v);return ok(v)?Math.min(b,Math.max(a,v)):d},W=lim(o.W,60,400,150)*k,H=lim(o.H,50,400,105)*k,fs=lim(o.fs,6,36,11)*96/72,ink='#111',M=R.se.length>1,fits=R.se.filter(q=>q.F),lw=lim(o.lw,.3,8,1.5),ms=lim(o.ms,2,24,8),font=o.font;
+  const all=R.se.flatMap(q=>[...q.all,...(o.off?q.off:[])]),sams=o.sam?R.sam.filter(s=>Number.isFinite(s.x)):[],head=`<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(1)}" height="${H.toFixed(1)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" font-family="${esc(font)}, ${/Times|Georgia/.test(font)?'serif':'sans-serif'}" font-size="${fs.toFixed(2)}" fill="${ink}">${bg?`<rect width="100%" height="100%" fill="${bg}"/>`:''}`;
+  const txt=(x,y,t,a='start',e='',z=fs)=>`<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" text-anchor="${a}" ${e}>${rich(t,z)}</text>`;
+  if(!all.length)return head+txt(W/2,H/2,'Digite os padrões para ver a curva','middle','fill="#666"')+'</svg>';
+  const dom=(v,a,b)=>{let l=Math.min(...v),h=Math.max(...v);if(l===h){l-=Math.abs(l)*.1||1;h+=Math.abs(h)*.1||1}const p=(h-l)*.06;l-=p;h+=p;a=P(a);b=P(b);if(ok(a)&&a<(ok(b)?b:h))l=a;if(ok(b)&&b>l)h=b;return[l,h]};
+  const YY=(F,x)=>F.a+F.b*x;
+  const[xa,xb]=dom([...all.map(p=>p.x),...sams.map(s=>s.x)],o.x0,o.x1),[ya,y9]=dom([...all.map(p=>p.y),...sams.map(s=>s.y),...fits.flatMap(q=>[YY(q.F,q.F.lo),YY(q.F,q.F.hi)])],o.y0,o.y1),yb=y9+(y9-ya)*.12*hd;
+  const lods=o.lod&&F&&!M?[['LOD',R.lod,'end'],['LOQ',R.loq,'start']].filter(q=>q[1]>xa&&q[1]<xb):[];
+  const tl=o.tick==='in'?0:fs*.4,ti=o.tick==='in'?-fs*.4:fs*.4;
+  let top=fs*.9+(o.title?fs*2:0)+(lods.length?fs*1.2:0);const bot=H-fs*3.5-tl,hr=o.rp&&fits.length?(bot-top)*.27:0,gap=hr?fs*.9:0,y2=bot-hr-gap;
+  const ty=ticks(ya,yb,Math.max(3,(y2-top)/(fs*3.2)));if(ty.p)top=Math.max(top,fs*2+(o.title?fs*2:0));
+  let rm=1,tr=null;if(hr){rm=Math.max(...fits.flatMap(q=>q.F.r.map(Math.abs)))*1.25||1;tr=ticks(-rm,rm,3)}
+  const yw=Math.max(...ty.o.map(v=>wid(ty.f(v),fs,font)),...(tr?tr.o.map(v=>wid(tr.f(v),fs,font)):[0])),L=fs*2.1+yw+fs*.5+tl,Rr=W-fs*1.1,pw=Rr-L;
+  const X=x=>L+(x-xa)/(xb-xa)*pw,V=y=>y2-(y-ya)/(yb-ya)*(y2-top);
+  const tx=ticks(xa,xb,Math.max(3,pw/(fs*5)));
+  const ln=(a,b,c,d,s,w=1,e='')=>`<line x1="${a.toFixed(2)}" y1="${b.toFixed(2)}" x2="${c.toFixed(2)}" y2="${d.toFixed(2)}" stroke="${s}" stroke-width="${w}" ${e}/>`;
+  const mk=(x,y,c,sh=o.shape,fill=c,t='')=>{const r=ms/2,a=`fill="${fill}" stroke="${c}" stroke-width="1.2"`,q=t?`<title>${esc(t)}</title>`:'',P_=d=>`<path d="${d}" ${a}>${q}</path>`;x=+x.toFixed(2);y=+y.toFixed(2);
+    return sh==='sq'?P_(`M${x-r*.9} ${y-r*.9}h${r*1.8}v${r*1.8}h${-r*1.8}z`):sh==='tri'?P_(`M${x} ${y-r*1.15}L${x+r*1.1} ${y+r*.8}H${x-r*1.1}z`):sh==='dia'?P_(`M${x} ${y-r*1.3}L${x+r*1.3} ${y}L${x} ${y+r*1.3}L${x-r*1.3} ${y}z`):`<circle cx="${x}" cy="${y}" r="${r}" ${a}>${q}</circle>`};
+  let g='',d='';
+  if(o.grid){tx.o.forEach(v=>g+=ln(X(v),top,X(v),y2,'#e6e3e1')+(hr?ln(X(v),bot-hr,X(v),bot,'#e6e3e1'):''));ty.o.forEach(v=>g+=ln(L,V(v),Rr,V(v),'#e6e3e1'))}
+  fits.forEach(q=>{const F=q.F,Y=x=>YY(F,x),xs=Array.from({length:61},(_,i)=>F.lo+(F.hi-F.lo)*i/60),poly=e=>{const p=s=>xs.map(x=>`${X(x).toFixed(2)},${V(Y(x)+s*F.t*e(x)).toFixed(2)}`);return[p(1),p(-1)]};
+    if(o.band&&F.df>0){const[a,b]=poly(x=>F.s*Math.sqrt(F.h(x)));d+=`<polygon points="${[...a,...b.reverse()].join(' ')}" fill="${q.cl}" fill-opacity=".22"/>`}
+    if(o.pred&&F.df>0)for(const a of poly(x=>F.s*Math.sqrt(1/F.wAt(x)+F.h(x))))d+=`<polyline points="${a.join(' ')}" fill="none" stroke="${q.cl}" stroke-width="1" stroke-dasharray="5 3"/>`});
+  lods.forEach(q=>d+=ln(X(q[1]),top,X(q[1]),y2,'#777',1,'stroke-dasharray="2 3"'));
+  const dsh=q=>q.dash?`stroke-dasharray="${q.dash}"`:'';
+  fits.forEach(q=>d+=ln(X(q.F.lo),V(YY(q.F,q.F.lo)),X(q.F.hi),V(YY(q.F,q.F.hi)),q.cl,lw,dsh(q)));
+  sams.forEach(s=>d+=`<path d="M${L} ${V(s.y).toFixed(2)}H${X(s.x).toFixed(2)}V${y2.toFixed(2)}" fill="none" stroke="${o.ca}" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`);
+  R.se.forEach(q=>{const tag=M?q.n+': ':'';
+    if(o.off)q.off.forEach(p=>d+=mk(X(p.x),V(p.y),'#999',q.sh,'#fff',tag+'fora do ajuste'));
+    if(o.pm==='med'){const by={};q.all.forEach(p=>(by[p.x]??=[]).push(p.y));for(const x in by){const m=mean(by[x]),s=sd(by[x]),a=X(+x);if(s>0){const u=V(m+s),v=V(m-s),c=ms*.5;d+=ln(a,u,a,v,q.cp,1.2)+ln(a-c,u,a+c,u,q.cp,1.2)+ln(a-c,v,a+c,v,q.cp,1.2)}d+=mk(a,V(m),q.cp,q.sh,q.fill,`${tag}x = ${num(+x)}; média = ${num(m)}`)}}
+    else q.all.forEach(p=>d+=mk(X(p.x),V(p.y),q.cp,q.sh,q.fill,`${tag}x = ${num(p.x)}; y = ${num(p.y)}`))});
+  const up=!fits.length||fits[0].F.b>=0;
+  const obs=[...fits.flatMap(q=>Array.from({length:81},(_,i)=>{const x=q.F.lo+(q.F.hi-q.F.lo)*i/80;return[X(x),V(YY(q.F,x))]})),...all.map(p=>[X(p.x),V(p.y)]),...sams.map(s=>[X(s.x),V(s.y)])];
+  const hit=b=>obs.filter(([x,y])=>x>b.x-ms&&x<b.x+b.w+ms&&y>b.y-ms/2&&y<b.y+b.h+ms/2).length;
+  sams.forEach(s=>{d+=mk(X(s.x),V(s.y),o.ca,o.shape==='dia'?'sq':'dia','#fff',`${s.n}: ${num(s.x)}`);const w=wid(s.n,fs*.9,font),px=X(s.x),py=V(s.y),c=[[1,up],[0,!up],[0,up],[1,!up]].map(([r,b])=>{const x=r?px+ms*1.1:px-ms*1.1-w,y=b?py+fs*.2:py-fs*1.15;return{r,x,y,hit:hit({x:x+ms/2,y,w:w-ms/2,h:fs*.95})+(x<L||x+w>Rr||y<top||y+fs>y2?1e3:0)}}).reduce((p,q)=>q.hit<p.hit?q:p);
+    d+=txt(c.x,c.y+fs*.8,s.n,'start',`font-size="${(fs*.9).toFixed(2)}"${bg?` stroke="${bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"`:''}`,fs*.9)});
+  g+=`<clipPath id="cp"><rect x="${L}" y="${top}" width="${pw}" height="${y2-top}"/></clipPath><g clip-path="url(#cp)">${d}</g>`;
+  // eixos
+  const frame=(a,b)=>o.frame==='box'?`<rect x="${L}" y="${a}" width="${pw}" height="${b-a}" fill="none" stroke="${ink}" stroke-width="1.2"/>`:ln(L,a,L,b,ink,1.2)+ln(L-.6,b,Rr,b,ink,1.2);
+  g+=frame(top,y2);tx.o.forEach(v=>{g+=ln(X(v),y2,X(v),y2+ti,ink,1.2);if(hr)g+=ln(X(v),bot,X(v),bot+ti,ink,1.2);g+=txt(X(v),bot+tl+fs*1.25,tx.f(v),'middle')});
+  ty.o.forEach(v=>g+=ln(L,V(v),L-ti,V(v),ink,1.2)+txt(L-tl-fs*.45,V(v)+fs*.35,ty.f(v),'end'));
+  if(ty.p)g+=txt(L,top-fs*.5-(lods.length?0:0),`×10^{${ty.p}}`,lods.length?'end':'start');if(tx.p)g+=txt(Rr,bot+tl+fs*2.5,`×10^{${tx.p}}`,'end');
+  g+=txt(L+pw/2,H-fs*.75,lab(o.xl,o.xu),'middle');
+  g+=`<text transform="translate(${(fs*1.35).toFixed(2)} ${((top+y2)/2).toFixed(2)}) rotate(-90)" text-anchor="middle">${rich(lab(o.yl,o.yu),fs)}</text>`;
+  if(o.title)g+=txt(L+pw/2,fs*1.8,o.title,'middle','font-weight="bold"');
+  lods.forEach(q=>g+=txt(X(q[1])+(q[2]==='end'?2:-2),top-fs*.4,q[0],q[2],`font-size="${(fs*.85).toFixed(2)}" fill="#555"`));
+  if(hr){const C=bot-hr/2,Zr=v=>C-v/rm*hr/2;g+=ln(L,C,Rr,C,'#777',1,'stroke-dasharray="4 3"')+fits.map(q=>q.F.r.map((v,i)=>mk(X(q.F.pts[i].x),Zr(v),q.cp,q.sh,q.fill)).join('')).join('')+frame(bot-hr,bot);tr.o.forEach(v=>g+=ln(L,Zr(v),L-ti,Zr(v),ink,1.2)+txt(L-tl-fs*.45,Zr(v)+fs*.35,tr.f(v),'end'));g+=`<text transform="translate(${(fs*1.35).toFixed(2)} ${C.toFixed(2)}) rotate(-90)" text-anchor="middle">${tr.p?rich(`Resíduo ×10^{${tr.p}}`,fs*.85):'Resíduo'}</text>`.replace('<text ',`<text font-size="${(fs*.85).toFixed(2)}" `)}
+  if(fits.length){
+    const dflt=up?['tl','br','tr','bl']:['tr','bl','tl','br'],m=fs*.8,lh=fs*1.5,sw=fs*2,opp={tl:'br',tr:'bl',bl:'tr',br:'tl'};
+    const box=(p,w,h)=>{let x=p[1]==='l'?L+m:Rr-m-w;if(p==='tl'&&lods.length){const q=X(lods.at(-1)[1])+m;if(q+w<L+pw*.75)x=Math.max(x,q)}return{p,x,y:p[0]==='t'?top+m*.7:y2-m*.7-h,w,h}};
+    const plate=(b,x,y,w,h)=>bg&&!b.hit?`<rect x="${(x-4).toFixed(2)}" y="${y.toFixed(2)}" width="${(w+8).toFixed(2)}" height="${h.toFixed(2)}" fill="${bg}"/>`:'';
+    const key=(q,x,y)=>ln(x,y,x+sw,y,q.cl,lw,dsh(q))+mk(x+sw/2,y,q.cp,q.sh,q.fill),R2=q=>`*R*^{2} = ${r2s(q.F.R2)}`;
+    const best=a=>a.reduce((p,c)=>c.hit<p.hit?c:p);
+    // equações: duas linhas por reta ou uma só, no canto que menos cobre os dados
+    const lay=[f=>fits.flatMap(q=>[o.eq&&[eqn(q.F),q],o.r2&&[R2(q),o.eq?null:q]].filter(Boolean)),...(M&&o.eq&&o.r2?[()=>fits.map(q=>[eqn(q.F)+',  '+R2(q),q])]:[])].map(f=>f()),ind=M?sw+fs*.5:0;
+    let E=null,G=null;
+    if(lay[0].length){const c=[];for(const p of o.epos==='auto'?dflt:[o.epos])for(const t of lay){const b=box(p,ind+Math.max(...t.map(v=>wid(v[0],fs,font))),t.length*lh);c.push({...b,t,hit:hit(b)})}E=best(c)}
+    if(o.leg){const it=M?R.se.filter(q=>q.all.length).map(q=>[q.n,(x,y)=>q.F?key(q,x,y):mk(x+sw/2,y,q.cp,q.sh,q.fill)]):[[o.pm==='med'?'Padrões (média ± s)':'Padrões',(x,y)=>mk(x+sw/2,y,o.cp)],[o.w!=='none'?'Ajuste ponderado':'Ajuste linear',(x,y)=>ln(x,y,x+sw,y,o.cl,lw)]],c0=M?'#888':o.cl,df=fits.some(q=>q.F.df>0);
+      if(o.band&&df)it.push(['Confiança 95%',(x,y)=>`<rect x="${x}" y="${y-fs*.35}" width="${sw}" height="${fs*.7}" fill="${c0}" fill-opacity=".22"/>`]);
+      if(o.pred&&df)it.push(['Predição 95%',(x,y)=>ln(x,y,x+sw,y,c0,1,'stroke-dasharray="5 3"')]);
+      if(sams.length)it.push(['Amostras',(x,y)=>mk(x+sw/2,y,o.ca,o.shape==='dia'?'sq':'dia','#fff')]);
+      const z=fs*.9,w=sw+fs*.6+Math.max(...it.map(t=>wid(t[0],z,font))),h=it.length*z*1.5;
+      G=best([...new Set([E?opp[E.p]:'br',...dflt])].map(p=>{const b=box(p,w,h);return{...b,it,z,hit:hit(b)+(E&&b.x<E.x+E.w+8&&E.x<b.x+w+8&&b.y<E.y+E.h&&E.y<b.y+h?1e4:0)}}))}
+    if((E?.hit||G?.hit)&&hd<5&&!ok(P(o.y1)))return chart(R,bg,hd+1);
+    if(E)g+=E.t.map(([t,q],i)=>plate(E,E.x,E.y+lh*i,ind+wid(t,fs,font),lh)+(M&&q?key(q,E.x,E.y+lh*(i+.5)):'')+txt(E.x+ind,E.y+lh*i+fs*1.1,t)).join('');
+    if(G){const l2=G.z*1.5;g+=plate(G,G.x,G.y,G.w,G.h)+G.it.map((t,i)=>t[1](G.x,G.y+l2*(i+.5))+txt(G.x+sw+fs*.6,G.y+l2*(i+.5)+G.z*.35,t[0],'start',`font-size="${G.z.toFixed(2)}"`,G.z)).join('')}
+  }
+  return head+g+'</svg>'}
+
+/* ---------- saída na página ---------- */
+let R=null;
+function draw(){
+  R=calc();const o=S.o;$('paper').innerHTML=chart(R,$('alpha').checked?'':'#ffffff');
+  chips();compare();$('paper').classList.toggle('alpha',$('alpha').checked);$('demoNote').hidden=!S.ex;
+  // cubetas
+  const by={};R.all.forEach(p=>(by[p.x]??=[]).push(p.y));const lv=Object.keys(by).map(Number).sort((a,b)=>a-b).slice(0,10),mx=Math.max(...lv.map(x=>Math.abs(mean(by[x]))),1e-12);
+  const n=lv.length||6,cw=62,sp=26,TW=n*(cw+sp)-sp;$('cuv').setAttribute('viewBox',`0 0 ${TW+8} 190`);$('cuv').setAttribute('preserveAspectRatio','xMidYMax meet');
+  $('cuv').innerHTML=Array.from({length:n},(_,i)=>{const x=4+i*(cw+sp),a=lv.length?.05+.95*Math.abs(mean(by[lv[i]]))/mx:0,k0=R.se[S.cur].cl,c=MONO.test(k0)?'#9EB2A4':k0;
+    return`<rect x="${x}" y="10" width="${cw}" height="190" fill="#fff" fill-opacity=".55"/><rect x="${x+5}" y="62" width="${cw-10}" height="130" fill="#fff"/><rect x="${x+5}" y="62" width="${cw-10}" height="130" fill="${esc(c)}" fill-opacity="${a.toFixed(3)}"/><path d="M${x+5} 62q${cw/2-5} 9 ${cw-10} 0z" fill="#fff" fill-opacity=".8"/><rect x="${x+9}" y="16" width="5" height="172" fill="#fff" fill-opacity=".55"/><path d="M${x} 190V10M${x+cw} 190V10M${x-3} 10H${x+cw+3}" stroke="currentColor" stroke-width="2" fill="none"/><text x="${x+cw/2}" y="46" text-anchor="middle" font-size="19" font-weight="700" fill="#1d1310">${lv.length?esc(num(lv[i],3).replace(/([,.]\d*?)0+$/,'$1').replace(/[,.]$/,'')):''}</text>`}).join('');
+  // números
+  const u=o.xu.trim(),U=u?'\u00a0'+html(u).replace(/ /g,'\u00a0'):'';
+  if(!F){$('eq').textContent='Faltam dados para ajustar a reta';$('key').innerHTML='';$('resid').innerHTML='';$('chk').innerHTML='<li>Informe pelo menos dois níveis de concentração com leituras.</li>'}
+  else{
+    $('eq').innerHTML=html(eqn());
+    $('key').innerHTML=[['R²',r2s(F.R2)],['LOD ('+R.sig+')',html(num(R.lod,3))+U,1],['LOQ ('+R.sig+')',html(num(R.loq,3))+U,1],['Inclinação ± erro padrão',html(F.df>0?pm(F.b,F.sb):num(F.b))],['Intercepto ± erro padrão',F.zero?'0 (fixo)':html(F.df>0?pm(F.a,F.sa):num(F.a))],['Desvio residual s(y/x)',html(num(F.s,3))],['Leituras no ajuste',F.n+' em '+new Set(F.pts.map(p=>p.x)).size+' níveis'],['Faixa de trabalho',html(num(F.lo,3)+' a '+num(F.hi,3))+U]].map(a=>`<div${a[2]?' class="lim"':''}><b>${a[1]}</b><span>${a[0]}</span></div>`).join('');
+    resid();checks()}
+  // amostras
+  $('out').innerHTML=R.sam.length?`<table class="tab stack"><thead><tr><th>Amostra</th>${R.se.length>1?'<th>Reta</th>':''}<th>Sinal médio</th><th>Lido na curva</th><th>Fator</th><th>Concentração final (95%)</th><th>Situação</th></tr></thead><tbody>${R.sam.map(s=>`<tr><td data-l="Amostra">${esc(s.n)}</td>${R.se.length>1?`<td data-l="Reta">${esc(s.q.n)}</td>`:''}${[html(num(s.y))+(s.m>1?' <small>(n = '+s.m+')</small>':''),html(num(s.x))+U,html(Number.isFinite(s.d)?loc(String(s.d)):'—')].map((v,i)=>`<td data-l="${['Sinal médio','Lido na curva','Fator'][i]}">${v}</td>`).join('')}<td data-l="Concentração" class="big">${s.x<s.q.lod?'&lt; '+html(num(s.q.lod*s.d,3)):html(s.q.F.df>0?pm(s.x*s.d,s.u*s.d):num(s.x*s.d))}${U}</td><td data-l="Situação"${s.good?'':' style="font-weight:700"'}>${s.st}</td></tr>`).join('')}</tbody></table>`:'<p class="note" style="margin-top:12px">Preencha a aba Amostras para calcular concentrações desconhecidas.</p>';
+  tdraw();$('undo').disabled=!past.length;$('redo').disabled=!fut.length;
+  try{localStorage.setItem('curva-analitica',JSON.stringify(S))}catch{}
+}
+const dot=q=>`<i style="background:${esc(q.cp)}"></i>`;
+function chips(){const M=R.se.length>1,h=R.se.map(q=>`<button data-se="${q.k}" aria-pressed="${q.k===S.cur}">${dot(q)}${esc(q.n)}</button>`).join('');
+  $('ser').innerHTML=(M?h:'')+(R.se.length<4?'<button data-add>Adicionar outra reta</button>':'');$('ser2').innerHTML=M?h:'';$('ser2').hidden=!M;$('o-lod').disabled=M;$('o-lod').parentNode.title=M?'Com mais de uma reta, LOD e LOQ ficam na tabela de comparação':''}
+function editor(){const q=S.ser[S.cur],l=look(S.cur);$('sed').innerHTML=S.ser.length<2?'':`<label>Nome da reta<input id="q-n" value="${esc(q.n)}" autocomplete="off"></label><label>Pontos<input type="color" id="q-c" value="${esc(l.cp)}"></label><label>Linha<input type="color" id="q-l" value="${esc(l.cl)}"></label><button id="q-x">Remover reta</button>`}
+function compare(){
+  if(R.se.length<2){$('cmp').innerHTML='';return}const u=S.o.xu.trim()?' ('+html(S.o.xu)+')':'',a=R.se[0].F,H=['Reta','Equação','R²','LOD'+u,'LOQ'+u,'Inclinação ante a 1ª','p'];
+  $('cmp').innerHTML=`<h3>Comparação das retas</h3><table class="tab stack"><thead><tr>${H.map(v=>`<th>${v}</th>`).join('')}</tr></thead><tbody>${R.se.map(q=>{const f=q.F;let dif='—',p='—';
+    if(f&&a&&q.k&&a.b){const t=slopes(a,f);dif=loc((t.d>0?'+':'')+t.d.toFixed(1))+'%';p=Number.isFinite(t.p)?t.p<.001?'< 0'+S.o.dec+'001':html(num(t.p,2)):'—'}else if(!q.k)dif='referência';
+    return`<tr>${[esc(q.n),f?html(eqn(f)):'Faltam dados',f?r2s(f.R2):'—',html(num(q.lod,3)),html(num(q.loq,3)),dif,p].map((v,i)=>`<td data-l="${['Reta','Equação','R²','LOD','LOQ','Inclinação ante a 1ª','p'][i]}"${i?'':' class="big"'}>${v}</td>`).join('')}</tr>`}).join('')}</tbody></table>`}
+const slopes=(a,f)=>{const A=a.sb**2,B=f.sb**2,n=(A+B)**2/(A*A/a.df+B*B/f.df);return{d:(f.b/a.b-1)*100,p:a.df>0&&f.df>0&&A+B>0?tp((f.b-a.b)/Math.sqrt(A+B),n):NaN}};
+window.calib.slopes=slopes;
+function resid(){
+  const sv=$('resid'),W=sv.clientWidth||400,H=230;sv.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  if(!(F.s>0)){sv.innerHTML=`<text x="0" y="40" font-size="15" fill="var(--ink)">São necessárias mais leituras.</text>`;return}
+  const m=Math.max(2.6,...F.z.map(Math.abs))*1.08,X=x=>44+(x-F.lo)/((F.hi-F.lo)||1)*(W-64),Y=v=>100-v/m*92,L=v=>`<line x1="34" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ink)" ${v?'stroke-dasharray="4 4" stroke-opacity=".5"':''}/><text x="26" y="${Y(v)+5}" text-anchor="end" font-size="14" fill="var(--ink)">${loc(String(v))}</text>`;
+  const t=ticks(F.lo,F.hi,Math.max(2,W/90));
+  sv.innerHTML=[-2,0,2].map(L).join('')+t.o.map(v=>`<text x="${X(v)}" y="212" text-anchor="middle" font-size="14" fill="var(--ink)">${t.f(v)}</text>`).join('')+F.z.map((z,i)=>`<circle cx="${X(F.pts[i].x)}" cy="${Y(z)}" r="${Math.abs(z)>2?8:5.5}" fill="${Math.abs(z)>2?'var(--hot)':'var(--ink)'}" stroke="${Math.abs(z)>2?'var(--ink)':'var(--pale)'}" stroke-width="2"><title>${num(F.pts[i].x,3)}: ${num(z,2)} desvios</title></circle>`).join('')}
+function checks(){
+  const c=[],nl=new Set(F.pts.map(p=>p.x)).size,out=[...new Set(F.z.map((z,i)=>Math.abs(z)>2?F.pts[i].x:null).filter(v=>v!==null))];
+  c.push(nl>=5?[1,'Número de níveis suficiente',`${nl} níveis; a ICH Q2 recomenda no mínimo 5.`]:[0,'Poucos níveis de concentração',`Há ${nl}; a ICH Q2 recomenda no mínimo 5.`]);
+  if(F.df>0&&F.s>0){
+    c.push(out.length?[0,'Leituras afastadas da reta',`Resíduo acima de 2 desvios em x = ${out.map(v=>plain(num(v,3))).join('; ')}. Investigue a causa antes de excluir.`]:[1,'Nenhuma leitura discrepante','Todos os resíduos estão dentro de ±2 desvios.']);
+    if(Number.isFinite(F.pc))c.push(F.pc<.05?[0,'Há sinal de curvatura',`O termo quadrático é significativo (p = ${plain(num(F.pc,2))}). Avalie reduzir a faixa.`]:[1,'Sem curvatura detectável',`Termo quadrático não significativo (p = ${plain(num(F.pc,2))}).`]);
+    if(!F.zero){const t=F.t*F.sa;c.push(Math.abs(F.a)<=t?[1,'Intercepto compatível com zero',`Intervalo de 95%: ${plain(num(F.a-t,2))} a ${plain(num(F.a+t,2))}.`]:[0,'Intercepto diferente de zero',`Intervalo de 95%: ${plain(num(F.a-t,2))} a ${plain(num(F.a+t,2))}. Não force a origem; verifique o branco.`])}
+  }
+  if(S.o.w!=='none'&&R.all.some(p=>p.x<=0))c.push([0,'Nível zero fora do ajuste','Os pesos 1/x não existem em x = 0.']);
+  if(S.o.sig==='bra'&&!(P(S.o.sb)>0))c.push([0,'Falta o desvio do branco','Informe o valor na aba Ajuste para calcular LOD e LOQ.']);
+  if(S.o.sig==='int'&&F.zero)c.push([0,'LOD calculado pelo desvio residual','Sem intercepto não há desvio do intercepto.']);
+  $('chk').innerHTML=c.map(a=>`<li><svg viewBox="0 0 18 18">${a[0]?'<path d="M2 9.5l5 5L16 4" fill="none" stroke="var(--ink)" stroke-width="3"/>':'<path d="M9 1.5l8 15H1z" fill="var(--hot)" stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 6.5v5M9 13v1.8" stroke="#262626" stroke-width="1.8"/>'}</svg><b>${esc(a[1])}</b>${esc(a[2])}</li>`).join('')}
+
+/* ---------- edição ---------- */
+const keep=key=>{const t=Date.now();if(key&&key===lastKey&&t-lastT<1500){lastT=t;return}lastKey=key;lastT=t;past.push(JSON.stringify(S));if(past.length>100)past.shift();fut=[]};
+const cell=(id,v,l,t)=>{const n=P(v);return`<td${t?' class="nm"':''}><input id="${id}" value="${esc(v)}" aria-label="${l}" autocomplete="off" ${t?'':'inputmode="decimal"'} class="${!t&&n!==null&&!ok(n)?'bad':''}"></td>`};
+function tables(){
+  const h=Array.from({length:S.nr},(_,i)=>`<th>Leitura ${i+1}</th>`).join(''),yy=(p,r,i)=>Array.from({length:S.nr},(_,j)=>cell(`${p}-${i}-${j+(p==='a'?2:1)}`,(p==='s'?Z(r,S.cur):r).y[j]??'',`Leitura ${j+1}, linha ${i+1}`)).join('');
+  $('tstd').innerHTML=`<tr><th>Usar</th><th>Conc.</th>${h}<th></th></tr>`+S.std.map((r,i)=>`<tr class="${Z(r,S.cur).on?'':'off'}"><td><input type="checkbox" id="u-${i}" ${Z(r,S.cur).on?'checked':''} aria-label="Usar nível ${i+1}"></td>${cell(`s-${i}-0`,r.x,`Concentração, linha ${i+1}`)}${yy('s',r,i)}<td><button data-del="std-${i}" aria-label="Remover nível ${i+1}">×</button></td></tr>`).join('');
+  $('tsam').innerHTML=`<tr><th>Nome</th>${S.ser.length>1?'<th>Reta</th>':''}<th>Fator de diluição</th>${h}<th></th></tr>`+S.sam.map((r,i)=>`<tr>${cell(`a-${i}-0`,r.n,`Nome, linha ${i+1}`,1)}${S.ser.length>1?`<td><select id="k-${i}" aria-label="Reta da amostra ${i+1}">${S.ser.map((q,k)=>`<option value="${k}" ${k===(r.k|0)?'selected':''}>${esc(q.n.trim()||'Reta '+(k+1))}</option>`).join('')}</select></td>`:''}${cell(`a-${i}-1`,r.d,`Fator de diluição, linha ${i+1}`)}${yy('a',r,i)}<td><button data-del="sam-${i}" aria-label="Remover amostra ${i+1}">×</button></td></tr>`).join('');
+  editor();$('delC').disabled=S.nr<2;$('addC').disabled=S.nr>9}
+const put=(p,i,j,v)=>{if(p==='s'){const r=S.std[i]??={on:true,x:'',y:[]};j?Z(r,S.cur).y[j-1]=v:r.x=v}else{const r=S.sam[i]??={n:'',d:'1',y:[]};j===0?r.n=v:j===1?r.d=v:r.y[j-2]=v}};
+const matrix=text=>text.replace(/\r/g,'').split('\n').filter(l=>l.trim()).map(l=>l.split(l.includes('\t')?'\t':l.includes(';')?';':/,\s|,(?=[^,]*\.)|,(?=.*,.*\..*)/.test(l)&&l.includes('.')?',':'\t').map(c=>c.trim()));
+function fill(p,i,j,text){
+  let m=matrix(text);
+  if(p==='s'&&m.length>1&&Number.isNaN(P(m[0][0])))m=m.slice(1);if(!m.length)return 0;
+  const off=p==='s'?1:2;S.nr=Math.min(10,Math.max(S.nr,j+Math.max(...m.map(r=>r.length))-off));
+  m.slice(0,200).forEach((r,a)=>r.forEach((v,b)=>{if(j+b-off<S.nr)put(p,i+a,j+b,v)}));return m.length}
+for(const id of['tstd','tsam']){
+  $(id).addEventListener('input',e=>{const m=e.target.id.match(/^([sa])-(\d+)-(\d+)$/);if(!m)return;keep(e.target.id);S.ex=false;put(m[1],+m[2],+m[3],e.target.value);const n=P(e.target.value);if(!(m[1]==='a'&&m[3]==='0'))e.target.classList.toggle('bad',n!==null&&!ok(n));draw()});
+  $(id).addEventListener('change',e=>{if(e.target.type==='checkbox'){keep();Z(S.std[+e.target.id.slice(2)],S.cur).on=e.target.checked;tables();draw()}else if(e.target.id.startsWith('k-')){keep();S.sam[+e.target.id.slice(2)].k=+e.target.value;draw()}});
+  $(id).addEventListener('click',e=>{const k=e.target.dataset.del;if(k){keep();const[a,i]=k.split('-');S[a].splice(+i,1);tables();draw()}});
+  $(id).addEventListener('paste',e=>{const t=e.clipboardData.getData('text'),m=e.target.id.match(/^([sa])-(\d+)-(\d+)$/);if(!m||!/[\t\n]/.test(t.trim()))return;e.preventDefault();keep();S.ex=false;fill(m[1],+m[2],+m[3],t);tables();draw()});
+  $(id).addEventListener('keydown',e=>{const m=e.target.id.match(/^([sa])-(\d+)-(\d+)$/),d={Enter:1,ArrowDown:1,ArrowUp:-1}[e.key];if(m&&d){const n=$(`${m[1]}-${+m[2]+d}-${m[3]}`);if(n){e.preventDefault();n.focus();n.select()}}});
+}
+const pickS=e=>{const b=e.target.closest('button');if(!b)return;
+  if('add'in b.dataset){keep();S.ser.push({n:'Reta '+(S.ser.length+1)});S.cur=S.ser.length-1;tables();draw();const i=Math.max(0,S.std.findIndex(r=>r.x));$(`s-${i}-1`)?.focus();say('Digite as leituras da nova reta. Os valores de x são os mesmos.')}
+  else if(b.dataset.se){const w=e.currentTarget.id;S.cur=+b.dataset.se;tables();draw();$(w).querySelector('[aria-pressed=true]')?.focus()}};
+$('ser').onclick=$('ser2').onclick=pickS;
+$('sed').oninput=e=>{const q=S.ser[S.cur],k=e.target.id,v=e.target.value;keep(k+S.cur);if(k==='q-n')q.n=v;else if(S.cur)q[k[2]]=v;else{S.o[k==='q-c'?'cp':'cl']=v;S.o.preset='';opts()}draw()};
+$('sed').onchange=e=>{if(e.target.id==='q-n')tables()};
+$('sed').onclick=e=>{if(e.target.id!=='q-x')return;keep();const k=S.cur;
+  if(!k){S.std.forEach(r=>{const c=Z(r,1);r.on=c.on;r.y=c.y});S.ser[1]={n:S.ser[1].n}}
+  const z=Math.max(0,k-1);S.std.forEach(r=>{S.ser.forEach((_,i)=>Z(r,i));r.z.splice(z,1)});S.ser.splice(k,1);S.sam.forEach(a=>{if((a.k|0)===k)a.k=0;else if(a.k>k)a.k--});S.cur=0;tables();draw();say('Reta removida. Use Desfazer para recuperá-la.')};
+$('addR').onclick=()=>{keep();S.std.push({on:true,x:'',y:[]});tables();draw();$(`s-${S.std.length-1}-0`).focus()};
+$('addS').onclick=()=>{keep();S.sam.push({n:'Amostra '+(S.sam.length+1),d:'1',y:[]});tables();draw()};
+$('addC').onclick=()=>{keep();S.nr++;tables();draw()};$('delC').onclick=()=>{keep();S.nr--;tables();draw()};
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();e.target.value='';keep();S.ex=false;const old=S.std;S.std=[];const n=fill('s',0,0,t);S.std=[...S.std].map(r=>r??{on:true,x:'',y:[]});
+  if(S.ser.length>1){const nw=S.std;old.forEach(r=>{Z(r,S.cur).y=[];Z(r,S.cur).on=true});nw.forEach(a=>{const v=P(a.x),h=ok(v)&&old.find(r=>P(r.x)===v);if(h)Z(h,S.cur).y=Z(a,S.cur).y;else{const b={on:true,x:a.x,y:[]};Z(b,S.cur).y=Z(a,S.cur).y;old.push(b)}});S.std=old}tables();draw();say(n?`${n} linhas lidas de ${f.name}. A primeira coluna é a concentração.`:'O arquivo não tem dados.')};
+const go=(a,b)=>{if(!a.length)return;b.push(JSON.stringify(S));S=JSON.parse(a.pop());lastKey='';all()};
+$('undo').onclick=()=>go(past,fut);$('redo').onclick=()=>go(fut,past);
+$('blank').onclick=()=>{keep();if(S.view==='testes')S.t={...S.t,ex:false,mu:'',ga:0,gb:1,g:[0,1,2].map(i=>({n:'Grupo '+(i+1),v:[]}))};else S={...empty(),t:S.t,view:S.view};all()};
+$('demo').onclick=()=>{keep();if(S.view==='testes')S.t={...tdemo(),kind:S.t.kind};else S={...demo(),t:S.t,view:S.view};all()};
+
+/* ---------- opções ---------- */
+const T=(k,l,w,n)=>`<label class="${w?'w':''}">${l}<input id="o-${k}" data-k="${k}" ${n?'inputmode="decimal"':''} autocomplete="off"></label>`,C=(k,l)=>`<label class="ck"><input type="checkbox" id="o-${k}" data-k="${k}">${l}</label>`,
+ Q=(k,l,v,w)=>`<label class="${w?'w':''}">${l}<select id="o-${k}" data-k="${k}">${v.map(([a,b])=>`<option value="${a}">${b}</option>`).join('')}</select></label>`,K=(k,l)=>`<label>${l}<input type="color" id="o-${k}" data-k="${k}"></label>`;
+$('p-fit').innerHTML=Q('w','Ponderação',[['none','Sem peso'],['x','1/x'],['x2','1/x²']])+Q('sig','σ para LOD e LOQ',[['res','Desvio residual'],['int','Desvio do intercepto'],['bra','Desvio do branco']])+T('sb','Desvio padrão do branco (sinal)',1,1)+C('zero','Forçar passagem pela origem')+'<h3>Números</h3>'+Q('dig','Algarismos significativos',[3,4,5,6].map(v=>[v,v]))+Q('dec','Separador decimal',[[',','Vírgula'],['.','Ponto']]);
+$('p-look').innerHTML=Q('preset','Estilo pronto',[['cor','Colorido'],['pub','Publicação, preto e branco'],['rel','Relatório'],['sli','Apresentação'],['','Personalizado']],1)
+ +'<h3>Textos</h3>'+T('title','Título do gráfico',1)+T('xl','Eixo x')+T('xu','Unidade de x')+T('yl','Eixo y')+T('yu','Unidade de y')+'<p class="note w">Use ^{-1} para sobrescrito, _{2} para subscrito e *x* para itálico.</p>'
+ +'<h3>Elementos</h3>'+C('eq','Equação')+C('r2','R²')+C('leg','Legenda')+C('grid','Linhas de grade')+C('band','Faixa de confiança 95%')+C('pred','Faixa de predição 95%')+C('lod','LOD e LOQ')+C('sam','Amostras')+C('off','Níveis excluídos')+C('rp','Painel de resíduos')
+ +Q('pm','Padrões',[['ind','Cada leitura'],['med','Média ± desvio padrão']])+Q('epos','Posição da equação',[['auto','Automática'],['tl','Acima, à esquerda'],['tr','Acima, à direita'],['bl','Abaixo, à esquerda'],['br','Abaixo, à direita']])
+ +'<h3>Traço e cor</h3>'+K('cp','Padrões')+K('cl','Reta')+K('ca','Amostras')+Q('shape','Marcador',[['circ','Círculo'],['sq','Quadrado'],['tri','Triângulo'],['dia','Losango']])+T('ms','Tamanho do marcador (px)',0,1)+T('lw','Espessura da reta (px)',0,1)+Q('font','Fonte',['Arial','Times New Roman','Georgia','Verdana'].map(v=>[v,v]))+T('fs','Tamanho da fonte (pt)',0,1)+Q('frame','Moldura',[['L','Só os eixos'],['box','Caixa completa']])+Q('tick','Marcas dos eixos',[['out','Para fora'],['in','Para dentro']])
+ +'<h3>Tamanho e limites</h3>'+T('W','Largura (mm)',0,1)+T('H','Altura (mm)',0,1)+T('x0','x mínimo',0,1)+T('x1','x máximo',0,1)+T('y0','y mínimo',0,1)+T('y1','y máximo',0,1)+'<p class="note w">Deixe os limites vazios para o ajuste automático.</p>';
+const opts=()=>document.querySelectorAll('[data-k]').forEach(e=>{const v=S.o[e.dataset.k];e.type==='checkbox'?e.checked=!!v:e.value=v});
+for(const p of['p-fit','p-look'])$(p).addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;keep('o-'+k);S.o[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
+  if(k==='preset'&&LOOK[S.o.preset]){Object.assign(S.o,LOOK[S.o.preset]);S.ser.forEach(q=>{delete q.c;delete q.l});opts()}else if(k in LOOK.pub){S.o.preset='';$('o-preset').value=''}editor();draw()});
+const TABS=[['std','Padrões'],['sam','Amostras'],['fit','Ajuste'],['look','Aparência']];
+$('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" id="t-${k}" aria-controls="p-${k}">${l}</button>`).join('');
+const tab=k=>{S.tab=k;TABS.forEach(([a])=>{$('t-'+a).setAttribute('aria-selected',a===k);$('p-'+a).hidden=a!==k})};
+$('tabs').onclick=e=>{if(e.target.id.startsWith('t-')){tab(e.target.id.slice(2));draw()}};
+$('tabs').onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){const i=(TABS.findIndex(t=>t[0]===S.tab)+d+4)%4;tab(TABS[i][0]);$('t-'+S.tab).focus()}};
+function all(){S.o={...OPT,...S.o};S.ser=S.ser?.length?S.ser:[{n:'Reta 1'}];S.cur=Math.min(S.cur|0,S.ser.length-1);S.t??=tdemo();tables();opts();tab(S.tab||'std');draw();ttable();view(S.view)}
+
+/* ---------- testes estatísticos ---------- */
+const KIND={t1:['t, uma amostra','Compara a média de um grupo com um valor de referência, como o de um material certificado.'],t2:['t, duas amostras','Compara as médias de dois grupos independentes, como dois métodos ou dois analistas.'],tp:['t pareado','Compara dois métodos aplicados às mesmas amostras. Cada linha é uma amostra medida dos dois jeitos.'],f:['F, variâncias','Compara a precisão de dois grupos pelas variâncias.'],aov:['ANOVA e Tukey','Compara as médias de três ou mais grupos e mostra quais pares diferem.'],gr:['Grubbs','Verifica se o valor mais extremo de cada grupo é discrepante.'],dx:['Dixon (Q)','Teste Q para conjuntos pequenos, de 3 a 10 leituras por grupo. Verifica se o valor mais extremo é discrepante.'],sw:['Shapiro-Wilk','Verifica se os dados de cada grupo são compatíveis com a distribuição normal.']};
+const tdemo=()=>({kind:'t2',ex:true,al:'0.05',alt:'two',eqv:'w',mu:'5,10',lab:'Ferro',u:'mg L^{-1}',ga:0,gb:1,g:[['Espectrofotometria','5,12','5,08','5,15','5,10','5,13','5,09'],['Absorção atômica','5,21','5,18','5,25','5,16','5,24','5,20'],['ICP-OES','5,14','5,11','5,17','5,12','5,10','5,15']].map(([n,...v])=>({n,v}))});
+let TR=null;
+const pf=p=>!Number.isFinite(p)?'—':p<.001?'< 0'+S.o.dec+'001':num(p,3),peq=p=>p<.001?'p '+pf(p):'p = '+pf(p);
+function runTest(t){
+  const al=+t.al,ic=loc(String(+((1-al)*100).toFixed(0)))+'%',G=t.g.map((g,i)=>({i,n:g.n.trim()||'Grupo '+(i+1),raw:g.v.map(P),v:g.v.map(P).filter(ok)})),a=G[t.ga]??G[0],b=G[t.gb]??G[1],two=t.alt==='two',gt=t.alt==='gt';
+  const R={al,ic,key:[],tab:[],chk:[],show:G.filter(g=>g.v.length),out:{},ref:null,pair:false},no=m=>({...R,err:m}),eq='As leituras de um grupo são todas iguais, então o teste não pode ser calculado.';
+  const oneP=(T,n)=>two?tp(T,n):(gt?T>0:T<0)?tp(T,n)/2:1-tp(T,n)/2,tc=n=>tqp(two?al:2*al,n),val=x=>num(x),np=m=>`${peq(R.p)}, ${R.p<al?'abaixo':'acima'} de α = ${loc(String(al))}. ${m}`;
+  const norm=(v,n)=>{const q=shap(v);R.chk.push(!q?[0,n+': normalidade não avaliada','São necessárias pelo menos 3 leituras diferentes.']:q.p<.05?[0,n+': dados não parecem normais',`Shapiro-Wilk, ${peq(q.p)}. O resultado pode não ser confiável.`]:[1,n+': sem sinal de desvio da normalidade',`Shapiro-Wilk, ${peq(q.p)}${v.length<8?', mas com poucas leituras o teste detecta pouco.':'.'}`])};
+  const tkey=(T,n,d,ci,l)=>R.key.push(['p',pf(R.p),1],['t calculado',num(T)],['t crítico',num((two||gt?1:-1)*tc(n))],['Graus de liberdade',Number.isInteger(n)?String(n):loc(n.toFixed(1))],[l,val(d)],[`Intervalo de ${ic} da diferença`,`${num(d-ci)} a ${num(d+ci)}`]);
+  const cmp=two?'diferente':gt?'maior':'menor';
+  if(t.kind==='t1'){
+    const mu=P(t.mu);if(!a||a.v.length<2)return no('Informe pelo menos 2 leituras no grupo.');if(!ok(mu))return no('Informe o valor de referência.');const n=a.v.length,m=mean(a.v),s=sd(a.v),e=s/Math.sqrt(n);R.show=[a];R.ref=mu;if(!(s>0))return no(eq);
+    const T=(m-mu)/e;R.p=oneP(T,n-1);R.T=T;R.df=n-1;R.ttl=R.p<al?`A média de ${a.n} é ${cmp} ${two?'do':'que o'} valor de referência`:`Não há evidência de que a média de ${a.n} seja ${cmp} ${two?'do':'que o'} valor de referência`;
+    R.txt=np(`Média ${num(m)} contra ${num(mu)}.`);tkey(T,n-1,m-mu,tqp(al,n-1)*e,'Diferença para a referência');if(mu)R.key.push(['Recuperação',loc((m/mu*100).toFixed(1))+'%']);norm(a.v,a.n)}
+  else if(t.kind==='t2'||t.kind==='f'){
+    if(!a||!b||a===b)return no('Escolha dois grupos diferentes.');R.show=[a,b];if(a.v.length<2||b.v.length<2)return no('Informe pelo menos 2 leituras em cada grupo.');
+    const n1=a.v.length,n2=b.v.length,v1=sd(a.v)**2,v2=sd(b.v)**2;if(t.kind==='f'&&!(v1>0&&v2>0)||!(v1+v2>0))return no(eq);
+    const big=two?v1>=v2:gt,F=big?v1/v2:v2/v1,d1=(big?n1:n2)-1,d2=(big?n2:n1)-1,pF2=v1>0&&v2>0?Math.min(1,2*Math.min(fsf(F,d1,d2),1-fsf(F,d1,d2))):NaN;
+    if(t.kind==='f'){R.p=two?pF2:fsf(F,d1,d2);R.T=F;const w=big?a:b,z=big?b:a;R.ttl=R.p<al?(two?`As variâncias são diferentes: ${w.n} varia mais`:`${w.n} tem variância maior que ${z.n}`):two?'Não há evidência de diferença entre as variâncias':`Não há evidência de que a variância de ${w.n} seja maior que a de ${z.n}`;
+      R.txt=np(`Desvio padrão de ${num(Math.sqrt(v1),3)} em ${a.n} e ${num(Math.sqrt(v2),3)} em ${b.n}.`);R.key.push(['p',pf(R.p),1],['F calculado',num(F)],['F crítico',num(fqt(two?al/2:al,d1,d2))],['Graus de liberdade',`${d1} e ${d2}`])}
+    else{const pool=t.eqv==='p',e1=v1/n1,e2=v2/n2,sp=((n1-1)*v1+(n2-1)*v2)/(n1+n2-2),e=pool?Math.sqrt(sp*(1/n1+1/n2)):Math.sqrt(e1+e2),n=pool?n1+n2-2:(e1+e2)**2/(e1*e1/(n1-1)+e2*e2/(n2-1)),d=mean(a.v)-mean(b.v),T=d/e;R.p=oneP(T,n);R.T=T;R.df=n;
+      R.ttl=R.p<al?(two?`As médias de ${a.n} e ${b.n} são diferentes`:`A média de ${a.n} é ${cmp} que a de ${b.n}`):two?`Não há evidência de diferença entre ${a.n} e ${b.n}`:`Não há evidência de que a média de ${a.n} seja ${cmp} que a de ${b.n}`;
+      R.txt=np(`Médias de ${num(mean(a.v))} e ${num(mean(b.v))}.`);tkey(T,n,d,tqp(al,n)*e,'Diferença entre as médias');
+      if(Number.isFinite(pF2))R.chk.push(pF2<.05?[pool?0:1,'Variâncias diferentes',`Teste F, ${peq(pF2)}. ${pool?'Prefira a opção de Welch.':'Welch já considera isso.'}`]:[1,'Sem diferença detectada entre as variâncias',`Teste F, ${peq(pF2)}.`])}
+    norm(a.v,a.n);norm(b.v,b.n);R.chk.push([1,'Grupos independentes','Se as linhas são as mesmas amostras nos dois grupos, use o teste t pareado.'])
+    if(t.kind==='f')R.chk.pop()}
+  else if(t.kind==='tp'){
+    if(!a||!b||a===b)return no('Escolha dois grupos diferentes.');const pr=[];for(let i=0;i<Math.max(a.raw.length,b.raw.length);i++)if(ok(a.raw[i]??null)&&ok(b.raw[i]??null))pr.push([a.raw[i],b.raw[i]]);
+    R.show=[{...a,v:pr.map(q=>q[0])},{...b,v:pr.map(q=>q[1])}];R.pair=true;if(pr.length<2)return no('Informe pelo menos 2 linhas com valores nos dois grupos.');const d=pr.map(q=>q[0]-q[1]),n=d.length,m=mean(d),s=sd(d);if(!(s>0))return no('As diferenças são todas iguais, então o teste não pode ser calculado.');
+    const e=s/Math.sqrt(n),T=m/e;R.p=oneP(T,n-1);R.T=T;R.df=n-1;R.ttl=R.p<al?(two?`${a.n} e ${b.n} dão resultados diferentes`:`${a.n} dá resultados ${cmp==='maior'?'maiores':'menores'} que ${b.n}`):two?`Não há evidência de diferença entre ${a.n} e ${b.n}`:`Não há evidência de que ${a.n} dê resultados ${cmp==='maior'?'maiores':'menores'} que ${b.n}`;
+    R.txt=np(`${n} pares, com diferença média de ${num(m)}.`);tkey(T,n-1,m,tqp(al,n-1)*e,'Diferença média');norm(d,'Diferenças');const lost=a.v.length+b.v.length-2*n;if(lost)R.chk.push([0,'Há leituras sem par',`${lost} ${lost===1?'valor ficou':'valores ficaram'} fora do teste.`])}
+  else if(t.kind==='aov'){
+    const gs=G.filter(g=>g.v.length>1);R.show=gs;if(gs.length<2)return no('Informe pelo menos 2 grupos com 2 ou mais leituras.');const q=aov(gs.map(g=>g.v)),k=gs.length;if(!(q.sw>0))return no(eq);R.p=q.p;R.T=q.F;
+    const Q=qtuk(al,k,q.k2),pairs=[];for(let i=0;i<k;i++)for(let j=i+1;j<k;j++){const x=gs[i],y=gs[j],d=mean(x.v)-mean(y.v),e=Math.sqrt(q.ms/2*(1/x.v.length+1/y.v.length)),p=ptuk(Math.abs(d)/e,k,q.k2);pairs.push({n:`${x.n} e ${y.n}`,d,ci:Q*e,p})}R.pairs=pairs;const df=pairs.filter(z=>z.p<al).length;
+    R.ttl=R.p<al?'Pelo menos uma média é diferente':'Não há evidência de diferença entre as médias';R.txt=np(df?`Tukey aponta diferença em ${df} de ${pairs.length} ${pairs.length===1?'par':'pares'}.`:'Tukey não aponta diferença em nenhum par.');
+    R.key.push(['p',pf(q.p),1],['F calculado',num(q.F)],['F crítico',num(fqt(al,q.k1,q.k2))],['Desvio padrão dentro dos grupos',num(Math.sqrt(q.ms),3)]);
+    R.tab.push({t:'Quadro da ANOVA',h:['Fonte','Soma de quadrados','Graus de liberdade','Quadrado médio','F'],r:[['Entre grupos',num(q.sb),String(q.k1),num(q.sb/q.k1),num(q.F)],['Dentro dos grupos',num(q.sw),String(q.k2),num(q.ms),''],['Total',num(q.sb+q.sw),String(q.k1+q.k2),'','']]},
+      {t:'Comparações de Tukey',h:['Par','Diferença',`Intervalo de ${ic}`,'p ajustado','Conclusão'],r:pairs.map(z=>[z.n,num(z.d),`${num(z.d-z.ci)} a ${num(z.d+z.ci)}`,pf(z.p),z.p<al?'Diferentes':'Sem diferença detectada'])});
+    const l=bf(gs.map(g=>g.v));if(Number.isFinite(l.p))R.chk.push(l.p<.05?[0,'Variâncias diferentes entre os grupos',`Brown-Forsythe, ${peq(l.p)}. A ANOVA supõe variâncias iguais.`]:[1,'Sem diferença detectada entre as variâncias',`Brown-Forsythe, ${peq(l.p)}.`]);norm(gs.flatMap(g=>{const m=mean(g.v);return g.v.map(x=>x-m)}),'Resíduos')}
+  else if(t.kind==='dx'){
+    const QC={'0.1':[.941,.765,.642,.560,.507,.468,.437,.412],'0.05':[.970,.829,.710,.625,.568,.526,.493,.466],'0.01':[.994,.926,.821,.740,.680,.634,.598,.568]}[t.al]||[];
+    const gs=G.filter(g=>g.v.length>=3&&g.v.length<=10).map(g=>{const x=g.v.map((v,i)=>[v,i]).sort((p,q)=>p[0]-q[0]),n=x.length,rg=x[n-1][0]-x[0][0];if(!(rg>0))return null;
+      const lo=(x[1][0]-x[0][0])/rg,hi=(x[n-1][0]-x[n-2][0])/rg,top=hi>=lo,Q=Math.max(lo,hi),qc=QC[n-3];return{...g,q:{Q,qc,i:x[top?n-1:0][1],bad:Q>qc}}}).filter(Boolean);
+    R.show=gs;if(!gs.length)return no('Informe de 3 a 10 leituras, não todas iguais, em pelo menos um grupo.');R.res=gs;const bad=gs.filter(g=>g.q.bad);bad.forEach(g=>R.out[g.i]=g.q.i);
+    R.ttl=bad.length?`Valor discrepante em ${bad.map(g=>g.n).join(', ')}`:'Nenhum valor discrepante';
+    R.txt=bad.length?bad.map(g=>`${g.n}: ${num(g.v[g.q.i])} (Q = ${num(g.q.Q,3)} acima de ${num(g.q.qc,3)})`).join('; ')+'. Procure uma causa antes de excluir o valor.':`Em todos os grupos, Q ficou abaixo do valor crítico para α = ${loc(String(al))}.`;
+    R.tab.push({t:'Resultado por grupo',h:['Grupo','Leituras','Valor mais extremo','Q calculado','Q crítico','Conclusão'],r:gs.map(g=>[g.n,String(g.v.length),num(g.v[g.q.i]),num(g.q.Q,3),num(g.q.qc,3),g.q.bad?'Discrepante':'Não discrepante'])});
+    R.chk.push([1,'Um valor por vez','Se excluir um valor, não repita o teste no mesmo conjunto até chegar a "limpo". Registre o motivo da exclusão.'],[1,'Supõe dados normais','Fora o valor suspeito, as leituras devem seguir a distribuição normal.']);
+    const lw=gs.filter(g=>g.v.length<5);if(lw.length)R.chk.push([0,'Poucas leituras',`${lw.map(g=>g.n).join(', ')}: com 3 ou 4 valores o teste só detecta desvios muito grandes.`]);
+    const sk=G.filter(g=>g.v.length&&!gs.some(z=>z.i===g.i));if(sk.length)R.chk.push([0,'Grupos fora do teste',`${sk.map(g=>g.n).join(', ')}: ${sk.map(g=>g.v.length>10?'tem mais de 10 leituras, use Grubbs':g.v.length<3?'tem menos de 3 leituras':'tem leituras todas iguais').join('; ')}.`])}
+  else{
+    const gr=t.kind==='gr',gs=G.filter(g=>g.v.length>2&&sd(g.v)>0).map(g=>({...g,q:gr?grub(g.v,al):shap(g.v)}));R.show=gs;if(!gs.length)return no('Informe pelo menos 3 leituras diferentes em um grupo.');R.res=gs;const bad=gs.filter(g=>g.q.p<al),nm=bad.map(g=>g.n).join(', ');
+    if(gr){bad.forEach(g=>R.out[g.i]=g.q.i);R.ttl=bad.length?`Valor discrepante em ${nm}`:'Nenhum valor discrepante';R.txt=bad.length?bad.map(g=>`${g.n}: ${num(g.v[g.q.i])} (${peq(g.q.p)})`).join('; ')+'. Procure uma causa antes de excluir o valor.':`Todos os grupos têm p acima de α = ${loc(String(al))}.`;
+      R.tab.push({t:'Resultado por grupo',h:['Grupo','Valor mais extremo','G calculado','G crítico','p','Conclusão'],r:gs.map(g=>[g.n,num(g.v[g.q.i]),num(g.q.G),num(g.q.gc),pf(g.q.p),g.q.p<al?'Discrepante':'Não discrepante'])});R.chk.push([1,'Um valor por vez','Se excluir um valor, rode o teste de novo e registre o motivo da exclusão.'],[1,'Supõe dados normais','Fora o valor suspeito, as leituras devem seguir a distribuição normal.'])}
+    else{R.ttl=bad.length?`Os dados de ${nm} não parecem normais`:'Sem sinal de desvio da normalidade';R.txt=bad.length?`p abaixo de α = ${loc(String(al))}.`:`Todos os grupos têm p acima de α = ${loc(String(al))}. Isso não prova que os dados são normais.`;R.tab.push({t:'Resultado por grupo',h:['Grupo','Leituras','W','p','Conclusão'],r:gs.map(g=>[g.n,String(g.v.length),num(g.q.W),pf(g.q.p),g.q.p<al?'Não normal':'Compatível com normal'])});
+      const few=gs.filter(g=>g.v.length<8);if(few.length)R.chk.push([0,'Poucas leituras',`${few.map(g=>g.n).join(', ')}: com menos de 8 valores o teste raramente detecta desvios.`]);else R.chk.push([1,'Número de leituras razoável','Todos os grupos têm 8 ou mais valores.'])}
+    const sk=G.filter(g=>g.v.length&&!gs.some(z=>z.i===g.i));if(sk.length)R.chk.push([0,'Grupos fora do teste',`${sk.map(g=>g.n).join(', ')}: faltam 3 leituras diferentes.`])}
+  return R}
+window.calib.test=runTest;
+function tchart(R,bg){
+  const o=S.o,k=96/25.4,lim=(v,a,b,d)=>{v=P(v);return ok(v)?Math.min(b,Math.max(a,v)):d},W=lim(o.W,60,400,150)*k,H=lim(o.H,50,400,105)*k,fs=lim(o.fs,6,36,11)*96/72,ms=lim(o.ms,2,24,8),font=o.font,ink='#111',gs=R.show.filter(g=>g.v.length);
+  const txt=(x,y,t,a='start',e='',z=fs)=>`<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" text-anchor="${a}" ${e}>${rich(t,z)}</text>`,ln=(a,b,c,d,s=ink,w=1.2,e='')=>`<line x1="${a.toFixed(2)}" y1="${b.toFixed(2)}" x2="${c.toFixed(2)}" y2="${d.toFixed(2)}" stroke="${s}" stroke-width="${w}" ${e}/>`;
+  let g=`<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(1)}" height="${H.toFixed(1)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" font-family="${esc(font)}, ${/Times|Georgia/.test(font)?'serif':'sans-serif'}" font-size="${fs.toFixed(2)}" fill="${ink}">${bg?`<rect width="100%" height="100%" fill="${bg}"/>`:''}`;
+  if(!gs.length)return g+txt(W/2,H/2,'Digite as leituras dos grupos','middle','fill="#666"')+'</svg>';
+  const st=gs.map(z=>{const n=z.v.length,m=mean(z.v);return{m,c:n>1?tqp(R.al,n-1)*sd(z.v)/Math.sqrt(n):0}}),vs=[...gs.flatMap(z=>z.v),...st.flatMap(z=>[z.m-z.c,z.m+z.c]),...(R.ref!==null?[R.ref]:[])];let lo=Math.min(...vs),hi=Math.max(...vs);if(lo===hi){lo-=Math.abs(lo)*.1||1;hi+=Math.abs(hi)*.1||1}const pd=(hi-lo)*.08;lo-=pd;hi+=pd;
+  const top=fs*2.6,probe=ticks(lo,hi,Math.max(3,H/(fs*4))),tl=o.tick==='in'?0:fs*.4,ti=o.tick==='in'?-fs*.4:fs*.4,yw=Math.max(...probe.o.map(v=>wid(probe.f(v),fs,font))),L=fs*2.6+yw+tl,Rr=W-fs*1.1,sl=(Rr-L)/gs.length;
+  const wrap=t=>{const a=[''];for(const w of t.split(/\s+/)){const c=(a.at(-1)+' '+w).trim();if(wid(c,fs,font)<=sl-6||!a.at(-1))a[a.length-1]=c;else a.push(w)}return a.slice(0,3).map(l=>{while(l.length>2&&wid(l,fs,font)>sl-2)l=l.replace(/.…?$/,'…').replace(/(.)…$/,(m,c)=>l.endsWith('…')?'…':m);return l})},nm=gs.map(z=>wrap(z.n)),bot=H-fs*(1.1+1.25*Math.max(...nm.map(a=>a.length)))-tl,Y=v=>bot-(v-lo)/(hi-lo)*(bot-top),X=i=>L+sl*(i+.5);
+  if(o.grid)probe.o.forEach(v=>g+=ln(L,Y(v),Rr,Y(v),'#e6e3e1',1));
+  if(R.ref!==null)g+=ln(L,Y(R.ref),Rr,Y(R.ref),'#555',1.2,'stroke-dasharray="6 4"')+txt(Rr-4,Y(R.ref)-fs*.4,'Referência','end',`font-size="${(fs*.85).toFixed(2)}" fill="#555"`,fs*.85);
+  const dx=R.pair?0:-Math.min(sl*.14,34),mx=R.pair?i=>(i?1:-1)*Math.min(sl*.22,48):()=>Math.min(sl*.14,34);
+  if(R.pair&&gs.length===2)gs[0].v.forEach((v,i)=>g+=ln(X(0),Y(v),X(1),Y(gs[1].v[i]),o.cl,1.2));
+  gs.forEach((z,i)=>{const put=[];z.v.forEach((v,j)=>{const y=Y(v);let c=0;if(!R.pair)for(const q of[0,1,-1,2,-2,3,-3]){c=q*ms*1.05;if(!put.some(([a,b])=>Math.hypot(a-c,b-y)<ms))break}put.push([c,y]);const out=R.out[z.i]===j;
+      g+=`<circle cx="${(X(i)+dx+c).toFixed(2)}" cy="${y.toFixed(2)}" r="${(ms/2*(out?1.35:1)).toFixed(2)}" fill="${out?'#fff':MONO.test(o.cl)?'#bbb':o.cl}" stroke="${o.cp}" stroke-width="${out?2.2:1.1}"><title>${esc(z.n)}: ${num(v)}</title></circle>`;if(out)g+=txt(X(i)+dx+c+ms,y+fs*.3,'discrepante','start',`font-size="${(fs*.85).toFixed(2)}"`,fs*.85)});
+    const a=X(i)+mx(i),s=st[i],c=ms*.7;if(s.c>0)g+=ln(a,Y(s.m-s.c),a,Y(s.m+s.c),o.cp,1.6)+ln(a-c,Y(s.m-s.c),a+c,Y(s.m-s.c),o.cp,1.6)+ln(a-c,Y(s.m+s.c),a+c,Y(s.m+s.c),o.cp,1.6);const h=ms*.75;g+=`<path d="M${(a-h).toFixed(2)} ${Y(s.m).toFixed(2)}l${h} ${-h}l${h} ${h}l${-h} ${h}z" fill="${o.cp}"/>`;
+    g+=ln(X(i),bot,X(i),bot+ti)+nm[i].map((t,j)=>txt(X(i),bot+tl+fs*(1.25+1.25*j),t,'middle')).join('')});
+  g+=o.frame==='box'?`<rect x="${L}" y="${top}" width="${Rr-L}" height="${bot-top}" fill="none" stroke="${ink}" stroke-width="1.2"/>`:ln(L,top,L,bot)+ln(L-.6,bot,Rr,bot);
+  probe.o.forEach(v=>g+=ln(L,Y(v),L-ti,Y(v))+txt(L-tl-fs*.45,Y(v)+fs*.35,probe.f(v),'end'));if(probe.p)g+=txt(L,top-fs*.5,`×10^{${probe.p}}`,'end');
+  const lt=`média e intervalo de ${R.ic}`,z=fs*.9,lx=Rr-wid(lt,z,font),h=ms*.6;g+=txt(Rr,fs*1.5,lt,'end',`font-size="${z.toFixed(2)}"`,z)+`<path d="M${(lx-h*2-5).toFixed(2)} ${(fs*1.2).toFixed(2)}l${h} ${-h}l${h} ${h}l${-h} ${h}z" fill="${o.cp}"/>`;
+  return g+`<text transform="translate(${(fs*1.35).toFixed(2)} ${((top+bot)/2).toFixed(2)}) rotate(-90)" text-anchor="middle">${rich(lab(S.t.lab||'Resultado',S.t.u),fs)}</text></svg>`}
+const icon=v=>v?'<svg viewBox="0 0 18 18"><path d="M2 9.5l5 5L16 4" fill="none" stroke="var(--ink)" stroke-width="3"/></svg>':'<svg viewBox="0 0 18 18"><path d="M9 1.5l8 15H1z" fill="var(--hot)" stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 6.5v5M9 13v1.8" stroke="#262626" stroke-width="1.8"/></svg>';
+const tbl=q=>`<table class="tab stack"><thead><tr>${q.h.map(v=>`<th>${esc(v)}</th>`).join('')}</tr></thead><tbody>${q.r.map(r=>`<tr>${r.map((v,i)=>`<td data-l="${esc(q.h[i])}"${i?'':' style="font-weight:700"'}>${html(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const tsum=()=>({h:['Grupo','Leituras','Média','Desvio padrão','Desvio relativo',`Intervalo de ${TR.ic} da média`],r:S.t.g.map((g,i)=>[g.n.trim()||'Grupo '+(i+1),g.v.map(P).filter(ok)]).filter(g=>g[1].length).map(([n,v])=>{const m=mean(v),s=sd(v),c=v.length>1?tqp(TR.al,v.length-1)*s/Math.sqrt(v.length):NaN;return[n,String(v.length),num(m),v.length>1?num(s,3):'—',v.length>1&&m?loc((s/Math.abs(m)*100).toFixed(2))+'%':'—',Number.isFinite(c)?`${num(m-c)} a ${num(m+c)}`:'—']})});
+function tdraw(){
+  const t=S.t;TR=runTest(t);const R=TR;$('paper2').innerHTML=tchart(R,'#ffffff');$('t-ex').hidden=!t.ex;$('t-desc').textContent=KIND[t.kind][1];
+  $('t-ttl').textContent=R.err?'Faltam dados para o teste':R.ttl;$('t-txt').innerHTML=html(R.err||R.txt);
+  $('t-key').innerHTML=R.err?'':R.key.map(a=>`<div${a[2]?' class="lim"':''}><b>${html(a[1])}</b><span>${esc(a[0])}</span></div>`).join('');
+  $('t-tab').innerHTML=R.err?'':R.tab.map(q=>`<h3 style="margin-top:32px">${esc(q.t)}</h3>${tbl(q)}`).join('');
+  $('t-chk').innerHTML=R.err?'<li style="padding:0">Preencha os dados para ver as condições.</li>':R.chk.map(a=>`<li>${icon(a[0])}<b>${esc(a[1])}</b>${html(a[2])}</li>`).join('');
+  const q=tsum();$('t-sum').innerHTML=q.r.length?tbl(q):'<p class="note" style="margin-top:12px">Nenhum grupo com leituras.</p>'}
+const trows=()=>{const R=TR,c=v=>plain(v).replace('−','-'),a=[['Teste',KIND[S.t.kind][0]],['α',loc(S.t.al)]];if(R.err)a.push(['Situação',R.err]);else{a.push(['Conclusão',R.ttl]);R.key.forEach(k=>a.push([k[0],c(k[1])]));R.tab.forEach(q=>a.push([],[q.t],q.h,...q.r.map(r=>r.map(c))))}const q=tsum();a.push([],['Resumo dos grupos'],q.h,...q.r.map(r=>r.map(c)));return a};
+const UT=[['al','Nível de significância (α)',[['0.1','0,10'],['0.05','0,05'],['0.01','0,01']]],['alt','Hipótese alternativa',[['two','Diferente (bilateral)'],['gt','Grupo 1 maior'],['lt','Grupo 1 menor']],'t1 t2 tp f'],['ga','Grupo 1',null,'t1 t2 tp f'],['gb','Grupo 2',null,'t2 tp f'],['mu','Valor de referência',0,'t1'],['eqv','Variâncias',[['w','Podem diferir (Welch)'],['p','Iguais (combinada)']],'t2'],['lab','Grandeza',0],['u','Unidade',0]];
+function ttable(){
+  const t=S.t,G=t.g.map((g,i)=>[i,g.n.trim()||'Grupo '+(i+1)]);t.ga=Math.min(t.ga,G.length-1);t.gb=Math.min(t.gb,G.length-1);
+  $('t-kind').innerHTML=Object.entries(KIND).map(([k,v])=>`<button data-kind="${k}" aria-pressed="${k===t.kind}">${v[0]}</button>`).join('');
+  $('t-opt').innerHTML=UT.filter(q=>!q[3]||q[3].split(' ').includes(t.kind)).map(([k,l,v])=>`<label>${l}${v===0?`<input id="w-${k}" value="${esc(t[k])}" autocomplete="off" ${k==='mu'?'inputmode="decimal"':''}>`:`<select id="w-${k}">${(v??G).map(([a,b])=>`<option value="${a}" ${String(a)===String(t[k])?'selected':''}>${esc(b)}</option>`).join('')}</select>`}</label>`).join('');
+  const n=Math.max(6,...t.g.map(g=>g.v.length));
+  $('tgrp').innerHTML=`<tr class="nmr"><th></th>${t.g.map((g,i)=>`<td><input id="g-n-${i}" value="${esc(g.n)}" aria-label="Nome do grupo ${i+1}" autocomplete="off"></td>`).join('')}</tr>`+Array.from({length:n},(_,r)=>`<tr><th>${r+1}</th>${t.g.map((g,i)=>cell(`g-${r}-${i}`,g.v[r]??'',`Grupo ${i+1}, replicata ${r+1}`)).join('').replace(/<\/td>$/,'</td>')}</tr>`).join('')+(t.g.length>1?`<tr><th></th>${t.g.map((g,i)=>`<td><button data-gx="${i}" aria-label="Remover grupo ${i+1}">Remover</button></td>`).join('')}</tr>`:'');
+  $('gC').disabled=t.g.length>7}
+const tput=(g,r,v)=>{while(g.v.length<r)g.v.push('');g.v[r]=v};
+$('tgrp').addEventListener('input',e=>{const m=e.target.id.match(/^g-(n|\d+)-(\d+)$/);if(!m)return;keep(e.target.id);S.t.ex=false;const g=S.t.g[+m[2]],v=e.target.value;if(m[1]==='n')g.n=v;else{tput(g,+m[1],v);const n=P(v);e.target.classList.toggle('bad',n!==null&&!ok(n))}draw()});
+$('tgrp').addEventListener('change',e=>{if(e.target.id.startsWith('g-n-'))for(const k of['ga','gb']){const s=$('w-'+k);if(s)S.t.g.forEach((g,i)=>s.options[i].textContent=g.n.trim()||'Grupo '+(i+1))}});
+$('tgrp').addEventListener('click',e=>{const x=e.target.dataset.gx;if(x){keep();S.t.g.splice(+x,1);for(const k of['ga','gb'])if(S.t[k]>+x)S.t[k]--;if(S.t.ga===S.t.gb&&S.t.g.length>1)S.t.gb=S.t.ga?0:1;ttable();draw()}});
+$('tgrp').addEventListener('keydown',e=>{const m=e.target.id.match(/^g-(n|\d+)-(\d+)$/),d={Enter:1,ArrowDown:1,ArrowUp:-1}[e.key];if(!m||!d)return;const r=(m[1]==='n'?-1:+m[1])+d,n=$(`g-${r<0?'n':r}-${m[2]}`);if(n){e.preventDefault();n.focus();n.select()}});
+$('tgrp').addEventListener('paste',e=>{const x=e.clipboardData.getData('text'),q=e.target.id.match(/^g-(n|\d+)-(\d+)$/);if(!q||!/[\t\n]/.test(x.trim()))return;e.preventDefault();keep();S.t.ex=false;let m=matrix(x);const c=+q[2],w=Math.min(8-c,Math.max(...m.map(r=>r.length)));
+  while(S.t.g.length<c+w)S.t.g.push({n:'Grupo '+(S.t.g.length+1),v:[]});let r0=q[1]==='n'?0:+q[1];if(r0===0&&m[0].some(v=>v)&&m[0].every(v=>!v||Number.isNaN(P(v)))){m[0].slice(0,w).forEach((v,i)=>S.t.g[c+i].n=v);m=m.slice(1)}
+  m.slice(0,500).forEach((r,i)=>r.slice(0,w).forEach((v,j)=>tput(S.t.g[c+j],r0+i,v)));ttable();draw()});
+$('t-kind').onclick=e=>{const k=e.target.dataset.kind;if(k){keep();S.t.kind=k;ttable();draw();$('t-kind').querySelector('[aria-pressed=true]').focus()}};
+$('t-opt').addEventListener('input',e=>{const k=e.target.id.slice(2);keep(e.target.id);S.t[k]=/^g[ab]$/.test(k)?+e.target.value:e.target.value;draw()});
+$('gR').onclick=()=>{keep();const n=Math.max(6,...S.t.g.map(g=>g.v.length));S.t.g.forEach(g=>{while(g.v.length<=n)g.v.push('')});ttable();draw()};
+$('gC').onclick=()=>{keep();S.t.g.push({n:'Grupo '+(S.t.g.length+1),v:[]});ttable();draw()};
+$('gI').onclick=()=>{const g=R.sam.length?S.sam.map(a=>{const q=R.se[a.k|0]??R.se[0],f=q.F,d=a.d.trim()===''?1:P(a.d);return{n:a.n||'Sem nome',v:f&&f.b&&ok(d)?a.y.slice(0,S.nr).map(P).filter(ok).map(y=>loc(String(+(f.inv(y,1).x*d).toPrecision(5))).replace('−','-')):[]}}).filter(a=>a.v.length).slice(0,8):[];
+  if(!g.length){say('Não há amostras calculadas na curva.');return}keep();S.t={...S.t,g,ex:false,lab:S.o.xl,u:S.o.xu,ga:0,gb:Math.min(1,g.length-1)};ttable();draw();say(`${g.length} ${g.length===1?'amostra trazida':'amostras trazidas'}, com a concentração de cada leitura.`)};
+function view(v){S.view=v=v==='testes'?v:'curva';for(const k of['curva','testes']){$('v-'+k).hidden=k!==v;$('n-'+k).toggleAttribute('aria-current',k===v);if(k===v)$('n-'+k).setAttribute('aria-current','page')}$('blank').textContent=v==='curva'?'Nova curva':'Limpar dados'}
+const goto=v=>{view(v);try{history.replaceState(null,'','#'+v)}catch{}say('');draw()};
+$('n-curva').onclick=()=>goto('curva');$('n-testes').onclick=()=>goto('testes');
+addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(v==='curva'||v==='testes')view(v)});
+
+/* ---------- exportação ---------- */
+const say=t=>$('msg').textContent=$('msg2').textContent=t;
+async function give(name,data,img){
+  if(!window.claude?.use){const a=document.createElement('a'),b=data instanceof Blob?data:new Blob([data]);a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3);say(name+' salvo.');return}
+  try{if(!dl)throw{code:'unavailable'};await dl.save({filename:name,data});say(name+' salvo.')}
+  catch(e){if(e.code==='declined')say('Download cancelado.');else if(e.code==='rate_limited')say('Aguarde um instante e tente de novo.');
+    else if(img){$('dimg').src=URL.createObjectURL(img);$('dlg').showModal();say('')}else say('O download não está disponível aqui. Use Copiar resultados.')}}
+const crc=b=>{let c=~0;for(const v of b){c^=v;for(let k=0;k<8;k++)c=c&1?c>>>1^0xedb88320:c>>>1}return~c>>>0};
+async function withDpi(blob,dpi){const b=new Uint8Array(await blob.arrayBuffer()),c=new Uint8Array(21),v=new DataView(c.buffer),p=Math.round(dpi/.0254);v.setUint32(0,9);c.set([112,72,89,115],4);v.setUint32(8,p);v.setUint32(12,p);c[16]=1;v.setUint32(17,crc(c.subarray(4,17)));return new Blob([b.subarray(0,33),c,b.subarray(33)],{type:'image/png'})}
+async function image(fmt,dpi,alpha,fn=b=>chart(R,b)){
+  const svg=fn(alpha&&fmt!=='jpg'?'':'#ffffff').replace(/<title>.*?<\/title>/g,'');if(fmt==='svg')return new Blob([svg],{type:'image/svg+xml'});
+  const im=new Image();im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await im.decode();
+  const z=dpi/96,c=document.createElement('canvas');c.width=Math.round(im.width*z);c.height=Math.round(im.height*z);const g=c.getContext('2d');g.drawImage(im,0,0,c.width,c.height);
+  const b=await new Promise(r=>c.toBlob(r,fmt==='jpg'?'image/jpeg':'image/png',.95));if(!b)throw Error('canvas');return fmt==='png'?withDpi(b,dpi):b}
+window.calib.image=image;
+const snap=async(n,f,d,al,fn)=>{say('Gerando imagem…');try{const b=await image(f,d,al,fn);await give(n+'.'+f,b,b)}catch{say('Não foi possível gerar a imagem. Tente uma resolução menor.')}};
+$('save').onclick=()=>snap('curva-analitica',$('fmt').value,+$('dpi').value,$('alpha').checked);
+$('save2').onclick=()=>snap('teste-'+S.t.kind,$('fmt2').value,+$('dpi2').value,false,b=>tchart(TR,b));$('fmt2').onchange=()=>$('dpi2').disabled=$('fmt2').value==='svg';
+$('fmt').onchange=()=>{$('dpi').disabled=$('fmt').value==='svg';$('alpha').disabled=$('fmt').value==='jpg'};$('alpha').onchange=draw;$('dx').onclick=()=>$('dlg').close();
+const rows=()=>{const u=plain(S.o.xu),M=R.se.length>1,a=[];R.se.forEach(q=>{const f=q.F,g=(v,n)=>f?plain(num(v(),n)).replace('−','-'):'';if(M)a.push(['Reta',q.n]);
+    a.push(['Equação',f?plain(eqn(f)):''],['R²',f?r2s(f.R2):''],['Inclinação',g(()=>f.b,6)],['Intercepto',g(()=>f.a,6)],['Desvio residual',g(()=>f.s,4)],['LOD',plain(num(q.lod,3)),u],['LOQ',plain(num(q.loq,3)),u],['σ usado',q.sig],[])});
+  a.push(['Amostra',...(M?['Reta']:[]),'Sinal médio','Lido na curva','Fator de diluição','Concentração final','Incerteza (95%)','Unidade','Situação']);
+  R.sam.forEach(s=>a.push([s.n,...(M?[s.q.n]:[]),...[s.y,s.x,s.d,s.x*s.d,s.u*s.d].map((v,i)=>i===2?loc(String(v)):plain(num(v)).replace('−','-')),u,s.st]));return a};
+const clip=async(b,a)=>{const t=a.map(r=>r.join('\t')).join('\n');try{await navigator.clipboard.writeText(t);b.textContent='Copiado'}catch{b.textContent='Cópia bloqueada'}setTimeout(()=>b.textContent='Copiar resultados',1800)};
+$('copy').onclick=()=>clip($('copy'),rows());$('copy2').onclick=()=>clip($('copy2'),trows());
+const sheet=(n,a)=>{const q=S.o.dec===','?';':',',c=v=>{v=String(v);if(/^[=+@]/.test(v)||/^-\D/.test(v))v="'"+v;return/["\n;,]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};give(n+'.csv','\ufeff'+a.map(r=>r.map(c).join(q)).join('\r\n'))};
+
+$('csv').onclick=()=>sheet('curva-analitica',rows());$('csv2').onclick=()=>sheet('teste-'+S.t.kind,trows());
+
+/* ---------- início ---------- */
+const ro=new ResizeObserver(()=>F&&resid());ro.observe($('resid'));
+function start(d){try{const s=d?.S??JSON.parse(localStorage.getItem('curva-analitica')||'null');if(s?.std&&s?.sam&&s?.o){S=s;Object.assign(S.o,LOOK[S.o.preset]||{})}}catch{}if(/^#(curva|testes)$/.test(location.hash))S.view=location.hash.slice(1);all()}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S}));
+if(hot?.ready)hot.ready(start);else start(hot?.data);
+window.claude?.use?.('downloads').then(d=>dl=d).catch(()=>{});
+}
+</script>
+</body>
+</html>
