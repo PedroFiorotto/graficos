@@ -450,12 +450,9 @@ function swvChart(bg){
     tx.o.forEach(v=>svg+=`<line x1="${X(v).toFixed(1)}" y1="${T}" x2="${X(v).toFixed(1)}" y2="${B}" stroke="#e6e3e1"/>`);
     ty.o.forEach(v=>svg+=`<line x1="${L.toFixed(1)}" y1="${Y(v).toFixed(1)}" x2="${Rr}" y2="${Y(v).toFixed(1)}" stroke="#e6e3e1"/>`);
   }
-  // Linhas de referência tracejadas da janela de potencial (sem sombreado no fundo)
+  // Destaque da janela de potencial
   const wx0=X(Math.max(xa,lo)), wx1=X(Math.min(xb,hi));
-  if(wx1>wx0){
-    svg+=`<line x1="${wx0.toFixed(1)}" y1="${T}" x2="${wx0.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
-    svg+=`<line x1="${wx1.toFixed(1)}" y1="${T}" x2="${wx1.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
-  }
+  if(wx1>wx0)svg+=`<rect x="${wx0.toFixed(1)}" y="${T}" width="${(wx1-wx0).toFixed(1)}" height="${B-T}" fill="#c62828" fill-opacity=".06"/>`;
 
   const lw=lim(o.lw,1,4,2);
   let curves='';
@@ -509,8 +506,7 @@ function swvChart(bg){
 }
 
 function drawSWV(){
-  const alpha=!!$('swv-alpha')?.checked;
-  const bg=alpha?'':'#ffffff';
+  const alpha=$('swv-alpha').checked;
   $('paper-swv').classList.toggle('alpha',alpha);
   if(!SWV.length){
     $('paper-swv').innerHTML='<p class="note">Nenhum espectro carregado. Clique em "Selecionar arquivo(s) .csv" ou "Carregar exemplo SWV".</p>';
@@ -518,7 +514,7 @@ function drawSWV(){
     drawSWV.peaks=[];
     return;
   }
-  $('paper-swv').innerHTML=swvChart(bg);
+  $('paper-swv').innerHTML=swvChart(alpha?'':'#ffffff');
   const peaks=swvChart.lastPeaks||[];
 
   $('swv-tab').innerHTML=`<table class="tab"><thead><tr><th>Ver</th><th>Cor</th><th>Espectro (rótulo)</th><th>Conc. / Adição</th><th>E<sub>p</sub> (V)</th><th>I<sub>p</sub></th><th></th></tr></thead><tbody>${peaks.map((p,i)=>`<tr>
@@ -1238,19 +1234,20 @@ function drawSWV(){
   const W=620,H=390,L=68,Rr=W-24,T=28,B=H-52;
   const X=x=>L+(x-xa)/((xb-xa)||1)*(Rr-L),Y=y=>B-(y-ya)/((yb-ya)||1)*(B-T);
   const tx=ticks(xa,xb,6),ty=ticks(ya,yb,5);
-  const bg=$('swv-alpha')?.checked?'':'#ffffff';
-  $('paper-swv').classList.toggle('alpha',!!$('swv-alpha')?.checked);
 
-  let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Arial,sans-serif" font-size="12" fill="#111">${bg?`<rect width="100%" height="100%" fill="${bg}"/>`:''}`;
-  // Grade sutil dentro da área de plotagem
-  tx.o.forEach(v=>svg+=`<line x1="${X(v)}" y1="${T}" x2="${X(v)}" y2="${B}" stroke="#e6e3e1"/>`);
-  ty.o.forEach(v=>svg+=`<line x1="${L}" y1="${Y(v)}" x2="${Rr}" y2="${Y(v)}" stroke="#e6e3e1"/>`);
-  // Linhas verticais tracejadas discretas indicando início e fim da janela de pico (sem preenchimento rosado)
+  let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Arial,sans-serif" font-size="12" fill="#111"><rect width="100%" height="100%" fill="#fff"/>`;
+  // Destaque da janela de potencial
   const wx0=X(Math.max(xa,lo)),wx1=X(Math.min(xb,hi));
-  if(wx1>wx0){
-    svg+=`<line x1="${wx0.toFixed(1)}" y1="${T}" x2="${wx0.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
-    svg+=`<line x1="${wx1.toFixed(1)}" y1="${T}" x2="${wx1.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
-  }
+  if(wx1>wx0)svg+=`<rect x="${wx0.toFixed(1)}" y="${T}" width="${(wx1-wx0).toFixed(1)}" height="${B-T}" fill="#c62828" fill-opacity=".07"/>`;
+  tx.o.forEach(v=>svg+=`<line x1="${X(v)}" y1="${T}" x2="${X(v)}" y2="${B}" stroke="#eceae8"/>`);
+  ty.o.forEach(v=>svg+=`<line x1="${L}" y1="${Y(v)}" x2="${Rr}" y2="${Y(v)}" stroke="#eceae8"/>`);
+
+  const peaks=SWV.map((s,idx)=>{
+    const col=s.color||SWV_PAL[idx%SWV_PAL.length];
+    const win=s.pts.filter(p=>p.x>=lo&&p.x<=hi);
+    if(s.visible!==false){
+      svg+=`<polyline points="${s.pts.map(p=>`${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="1.8"/>`;
+    }
     if(!win.length)return{idx,name:s.name,conc:s.conc??'',ep:NaN,ip:NaN,col,visible:s.visible!==false};
     const pStart=win[0],pEnd=win.at(-1);
     const baseAt=x=>useBase&&pEnd.x!==pStart.x?pStart.y+(pEnd.y-pStart.y)*(x-pStart.x)/(pEnd.x-pStart.x):0;
