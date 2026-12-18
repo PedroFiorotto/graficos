@@ -380,9 +380,9 @@ details{max-width:78ch}summary{cursor:pointer;font-weight:700;min-height:42px;di
 <!-- ==================== 7. VOLTAMETRIA (.CSV) ==================== -->
 <div id="v-voltam" hidden>
 <main class="band work">
-  <section>
+  <section aria-label="Dados e opções de voltametria">
     <h2>Importar espectros voltamétricos (.csv)</h2>
-    <p class="note" style="margin:6px 0 14px">Carregue um ou mais arquivos <b>.csv</b> (ex.: SWV, DPV, CV) com colunas de Potencial vs. Corrente separadas por <code>;</code>, <code>,</code> ou tabulação.</p>
+    <p class="note" style="margin:6px 0 14px">Carregue arquivos <b>.csv</b> com blocos verticais (rótulo, cabeçalho e dados) ou colunas lado a lado. Aceita <code>;</code>, <code>tab</code> ou <code>,</code> com vírgula ou ponto decimal.</p>
     <div class="row" style="margin-bottom:14px">
       <button class="main" id="swv-pick">Selecionar arquivo(s) .csv</button>
       <input type="file" id="swv-file" accept=".csv,.txt,.tsv" multiple hidden>
@@ -390,23 +390,164 @@ details{max-width:78ch}summary{cursor:pointer;font-weight:700;min-height:42px;di
       <button id="swv-clear">Limpar</button>
     </div>
     <div class="opts" style="margin-bottom:14px">
-      <label>Potencial inicial da janela (V)<input id="swv-e0" inputmode="decimal" value="0,1"></label>
-      <label>Potencial final da janela (V)<input id="swv-e1" inputmode="decimal" value="0,6"></label>
-      <label class="ck w"><input type="checkbox" id="swv-base" checked> Subtrair linha de base linear entre os extremos da janela</label>
+      <label>Potencial inicial da janela (E mín, V)<input id="swv-e0" inputmode="decimal" value="0,1"></label>
+      <label>Potencial final da janela (E máx, V)<input id="swv-e1" inputmode="decimal" value="0,6"></label>
+      <label>Tipo de pico
+        <select id="swv-peak">
+          <option value="max">Oxidação (Máximo)</option>
+          <option value="min">Redução (Mínimo)</option>
+          <option value="abs">Absoluto (|I − I_base|)</option>
+        </select>
+      </label>
+      <label class="ck"><input type="checkbox" id="swv-base" checked> Subtrair linha de base linear</label>
     </div>
-    <p class="note" id="msg-swv" role="status"></p>
-    <div id="swv-tab" style="margin-top:14px"></div>
+    <div id="swv-tab" class="scroll" style="margin-top:14px"></div>
     <div class="row" style="margin-top:14px">
-      <button class="main" id="swv-send">Enviar correntes de pico (Iₚ) para a Curva</button>
+      <button class="main" id="swv-send">Enviar para Curva analítica</button>
+      <button id="swv-send-sa">Enviar para Adição de padrão</button>
     </div>
   </section>
-  <section>
+  <section aria-label="Gráfico dos voltamogramas">
     <div id="paper-swv" class="paper"></div>
+    <div class="row exp">
+      <button class="main" id="swv-save">Baixar imagem</button>
+      <select id="swv-fmt" aria-label="Formato"><option value="png">PNG</option><option value="jpg">JPG</option><option value="svg">SVG (vetor)</option></select>
+      <select id="swv-dpi" aria-label="Resolução"><option value="150">150 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select>
+      <label><input type="checkbox" id="swv-alpha">Fundo transparente</label>
+    </div>
+    <p class="note" id="msg-swv" role="status"></p>
   </section>
 </main>
 </div>
 
-<!-- ==================== 8. RELATÓRIO E PROJETOS ==================== -->
+function swvChart(bg){
+  const e0=P($('swv-e0').value)??-1e9, e1=P($('swv-e1').value)??1e9, lo=Math.min(e0,e1), hi=Math.max(e0,e1);
+  const useBase=$('swv-base').checked, peakMode=$('swv-peak').value;
+  const o=S.o, k=96/25.4, lim=(v,a,b,d)=>{v=P(v);return ok(v)?Math.min(b,Math.max(a,v)):d};
+  const W=580, H=380, fs=lim(o.fs,9,18,12), font=o.font||'Arial', ink='#111';
+  const head=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${esc(font)}, ${/Times|Georgia/.test(font)?'serif':'sans-serif'}" font-size="${fs.toFixed(1)}" fill="${ink}">${bg?`<rect width="100%" height="100%" fill="${bg}"/>`:''}`;
+  if(!SWV.length)return head+`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="#666">Nenhum espectro carregado</text></svg>`;
+
+  const vis=SWV.filter(s=>s.visible!==false&&s.pts.length);
+  const refPts=vis.length?vis.flatMap(s=>s.pts):SWV.flatMap(s=>s.pts);
+  let xa=Math.min(...refPts.map(p=>p.x)), xb=Math.max(...refPts.map(p=>p.x));
+  let ya=Math.min(...refPts.map(p=>p.y)), yb=Math.max(...refPts.map(p=>p.y));
+  if(xa===xb){xa-=0.1;xb+=0.1}
+  if(ya===yb){ya-=1;yb+=1}
+  const pdY=(yb-ya)*0.08; ya-=pdY; yb+=pdY;
+
+  const tl=o.tick==='in'?0:fs*0.35, ti=o.tick==='in'?-fs*0.35:fs*0.35;
+  const T=26, B=H-fs*3.8-tl;
+  const ty=ticks(ya,yb,5);
+  const yw=Math.max(...ty.o.map(v=>wid(ty.f(v),fs,font)));
+  const L=fs*2.4+yw+fs*0.4+tl, Rr=W-24;
+  const X=x=>L+(x-xa)/((xb-xa)||1)*(Rr-L), Y=y=>B-(y-ya)/((yb-ya)||1)*(B-T);
+  const tx=ticks(xa,xb,6);
+
+  let svg=head;
+  // Grade sutil no mesmo padrão da Adição de padrão
+  if(o.grid!==false){
+    tx.o.forEach(v=>svg+=`<line x1="${X(v).toFixed(1)}" y1="${T}" x2="${X(v).toFixed(1)}" y2="${B}" stroke="#e6e3e1"/>`);
+    ty.o.forEach(v=>svg+=`<line x1="${L.toFixed(1)}" y1="${Y(v).toFixed(1)}" x2="${Rr}" y2="${Y(v).toFixed(1)}" stroke="#e6e3e1"/>`);
+  }
+  // Linhas de referência tracejadas da janela de potencial (sem sombreado no fundo)
+  const wx0=X(Math.max(xa,lo)), wx1=X(Math.min(xb,hi));
+  if(wx1>wx0){
+    svg+=`<line x1="${wx0.toFixed(1)}" y1="${T}" x2="${wx0.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
+    svg+=`<line x1="${wx1.toFixed(1)}" y1="${T}" x2="${wx1.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
+  }
+
+  const lw=lim(o.lw,1,4,2);
+  let curves='';
+  const peaks=SWV.map((s,idx)=>{
+    const col=s.color||SWV_PAL[idx%SWV_PAL.length];
+    const win=s.pts.filter(p=>p.x>=lo&&p.x<=hi);
+    if(s.visible!==false){
+      curves+=`<polyline points="${s.pts.map(p=>`${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="${lw}"/>`;
+    }
+    if(!win.length)return{idx,name:s.name,conc:s.conc??'',ep:NaN,ip:NaN,col,visible:s.visible!==false};
+    const pStart=win[0], pEnd=win.at(-1);
+    const baseAt=x=>useBase&&pEnd.x!==pStart.x?pStart.y+(pEnd.y-pStart.y)*(x-pStart.x)/(pEnd.x-pStart.x):0;
+    let best=win[0], bestScore=-1e18;
+    win.forEach(p=>{
+      const d=p.y-baseAt(p.x);
+      const score=peakMode==='min'?-d:peakMode==='abs'?Math.abs(d):d;
+      if(score>bestScore){bestScore=score;best=p}
+    });
+    const ip=best.y-baseAt(best.x);
+    if(s.visible!==false){
+      if(useBase&&pEnd.x!==pStart.x)curves+=`<line x1="${X(pStart.x).toFixed(1)}" y1="${Y(pStart.y).toFixed(1)}" x2="${X(pEnd.x).toFixed(1)}" y2="${Y(pEnd.y).toFixed(1)}" stroke="${col}" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
+      curves+=`<circle cx="${X(best.x).toFixed(1)}" cy="${Y(best.y).toFixed(1)}" r="4.5" fill="${col}" stroke="#fff" stroke-width="1.4"><title>${esc(s.name)}: Ep=${num(best.x,4)} V, Ip=${num(ip,4)} µA</title></circle>`;
+    }
+    return{idx,name:s.name,conc:s.conc??'',ep:best.x,ip,col,visible:s.visible!==false};
+  });
+  svg+=`<clipPath id="cp-swv"><rect x="${L.toFixed(1)}" y="${T}" width="${(Rr-L).toFixed(1)}" height="${B-T}"/></clipPath><g clip-path="url(#cp-swv)">${curves}</g>`;
+
+  // Legenda organizada dentro da área do gráfico
+  const legItems=vis.slice(0,10);
+  if(legItems.length){
+    const z=Math.max(10,fs*0.85), lh=z*1.4, sw=20;
+    const labels=legItems.map(s=>s.name.length>26?s.name.slice(0,24)+'…':s.name);
+    const maxW=Math.max(...labels.map(t=>wid(t,z,font)));
+    const boxW=sw+8+maxW+12, boxH=legItems.length*lh+8;
+    const bx=L+10, by=T+8;
+    if(bg)svg+=`<rect x="${bx}" y="${by}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="4" fill="${bg}" fill-opacity=".88" stroke="#e6e3e1" stroke-width="1"/>`;
+    legItems.forEach((s,i)=>{
+      const yy=by+6+lh*(i+0.5);
+      svg+=`<line x1="${bx+8}" y1="${yy.toFixed(1)}" x2="${bx+8+sw}" y2="${yy.toFixed(1)}" stroke="${s.color}" stroke-width="2.2"/><text x="${bx+8+sw+6}" y="${(yy+z*0.35).toFixed(1)}" font-size="${z.toFixed(1)}" fill="${ink}">${esc(labels[i])}</text>`;
+    });
+  }
+
+  // Moldura e eixos no mesmo estilo da Adição de padrão / Aparência
+  svg+=o.frame==='box'?`<rect x="${L.toFixed(1)}" y="${T}" width="${(Rr-L).toFixed(1)}" height="${B-T}" fill="none" stroke="${ink}" stroke-width="1.2"/>`:`<line x1="${L.toFixed(1)}" y1="${T}" x2="${L.toFixed(1)}" y2="${B}" stroke="${ink}" stroke-width="1.2"/><line x1="${L.toFixed(1)}" y1="${B}" x2="${Rr}" y2="${B}" stroke="${ink}" stroke-width="1.2"/>`;
+  tx.o.forEach(v=>{svg+=`<line x1="${X(v).toFixed(1)}" y1="${B}" x2="${X(v).toFixed(1)}" y2="${(B+ti).toFixed(1)}" stroke="${ink}" stroke-width="1.2"/><text x="${X(v).toFixed(1)}" y="${(B+tl+fs*1.25).toFixed(1)}" text-anchor="middle">${tx.f(v)}</text>`});
+  ty.o.forEach(v=>{svg+=`<line x1="${L.toFixed(1)}" y1="${Y(v).toFixed(1)}" x2="${(L-ti).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${ink}" stroke-width="1.2"/><text x="${(L-tl-fs*0.45).toFixed(1)}" y="${(Y(v)+fs*0.35).toFixed(1)}" text-anchor="end">${ty.f(v)}</text>`});
+  svg+=`<text x="${((L+Rr)/2).toFixed(1)}" y="${(H-fs*0.85).toFixed(1)}" text-anchor="middle">${rich('Potencial (V)',fs)}</text>`;
+  svg+=`<text transform="translate(${(fs*1.35).toFixed(1)} ${((T+B)/2).toFixed(1)}) rotate(-90)" text-anchor="middle">${rich('Corrente (µA)',fs)}</text></svg>`;
+  swvChart.lastPeaks=peaks;
+  return svg;
+}
+
+function drawSWV(){
+  const alpha=!!$('swv-alpha')?.checked;
+  const bg=alpha?'':'#ffffff';
+  $('paper-swv').classList.toggle('alpha',alpha);
+  if(!SWV.length){
+    $('paper-swv').innerHTML='<p class="note">Nenhum espectro carregado. Clique em "Selecionar arquivo(s) .csv" ou "Carregar exemplo SWV".</p>';
+    $('swv-tab').innerHTML='';
+    drawSWV.peaks=[];
+    return;
+  }
+  $('paper-swv').innerHTML=swvChart(bg);
+  const peaks=swvChart.lastPeaks||[];
+
+  $('swv-tab').innerHTML=`<table class="tab"><thead><tr><th>Ver</th><th>Cor</th><th>Espectro (rótulo)</th><th>Conc. / Adição</th><th>E<sub>p</sub> (V)</th><th>I<sub>p</sub></th><th></th></tr></thead><tbody>${peaks.map((p,i)=>`<tr>
+    <td><input type="checkbox" data-swv-vis="${i}" ${p.visible?'checked':''} aria-label="Mostrar ${esc(p.name)}"></td>
+    <td><input type="color" data-swv-col="${i}" value="${esc(p.col)}" style="width:36px;height:30px;padding:2px"></td>
+    <td><input data-swv-name="${i}" value="${esc(p.name)}" style="min-width:150px"></td>
+    <td><input data-swv-conc="${i}" value="${esc(p.conc)}" placeholder="ex.: 10" inputmode="decimal" style="width:82px"></td>
+    <td>${num(p.ep,4)}</td>
+    <td><b>${num(p.ip,4)}</b></td>
+    <td><button data-swv-del="${i}" aria-label="Remover espectro" style="width:34px;border:0;background:none;font-size:18px;color:var(--soft)">×</button></td>
+  </tr>`).join('')}</tbody></table>`;
+  drawSWV.peaks=peaks;
+}
+
+$('swv-save').onclick=async()=>{
+  if(!SWV.length){$('msg-swv').textContent='Carregue um voltamograma antes de exportar.';return}
+  const fmt=$('swv-fmt').value, dpi=+$('swv-dpi').value, alpha=$('swv-alpha').checked;
+  $('msg-swv').textContent='Gerando imagem…';
+  try{
+    const blob=await image(fmt,dpi,alpha,b=>swvChart(b));
+    await give('voltamograma.'+fmt,blob);
+    $('msg-swv').textContent='voltamograma.'+fmt+' salvo.';
+  }catch{
+    $('msg-swv').textContent='Não foi possível gerar a imagem. Tente uma resolução menor.';
+  }
+};
+$('swv-fmt').onchange=()=>{$('swv-dpi').disabled=$('swv-fmt').value==='svg';$('swv-alpha').disabled=$('swv-fmt').value==='jpg'};
+$('swv-alpha').onchange=drawSWV;
+
 <div id="v-relatorio" hidden>
 <main class="band">
   <div class="row no-print" style="justify-content:space-between;margin-bottom:18px">
@@ -1003,73 +1144,242 @@ function drawPrep(){
 ['pr-c1','pr-uc1','pr-c2','pr-uc2','pr-v2','ps-mm','ps-c','ps-u','ps-v','ps-p','sr-cs','sr-vf','sr-list'].forEach(id=>$(id).addEventListener('input',drawPrep));
 
 /* ---------- IMPORTAR ESPECTROS VOLTAMÉTRICOS (.CSV) ---------- */
-function parseSWV(name, text){
-  const lines=text.replace(/\r/g,'').split('\n').filter(l=>l.trim());
-  const pts=[];
-  for(const line of lines){
-    const cols=line.split(line.includes(';')?';':line.includes('\t')?'\t':',').map(s=>s.trim());
-    if(cols.length<2)continue;
-    const x=P(cols[0]),y=P(cols[1]);
-    if(ok(x)&&ok(y))pts.push({x,y});
-  }
-  return{name:name.replace(/\.(csv|txt|tsv)$/i,''),pts};
+const SWV_PAL=['#c62828','#1f4e78','#2e7d32','#8d5b4c','#6a1b9a','#d84315','#00695c','#455a64','#9a7b2c','#ad1457'];
+
+function splitCsvLine(line){
+  if(line.includes('\t'))return line.split('\t').map(s=>s.trim());
+  if(line.includes(';'))return line.split(';').map(s=>s.trim());
+  // Vírgula como separador apenas se não parecer número decimal brasileiro isolado
+  const parts=line.split(',').map(s=>s.trim());
+  if(parts.length===2&&/^\s*[+-]?\d+\s*$/.test(parts[0])&&/^\s*\d+\s*$/.test(parts[1]))return[line.trim()];
+  return parts;
 }
+
+function parseSWVMulti(fileName, text){
+  const rawLines=text.replace(/\r/g,'').split('\n');
+  const fallbackName=fileName.replace(/\.(csv|txt|tsv)$/i,'');
+  const blocks=[];
+  let curName='', curPts=[], curHeader=null, seenData=false;
+
+  const flushBlock=()=>{
+    if(curPts.length){
+      blocks.push({name:curName||`${fallbackName} ${blocks.length+1}`,conc:'',visible:true,pts:curPts,color:SWV_PAL[(SWV.length+blocks.length)%SWV_PAL.length]});
+    }
+    curPts=[]; curHeader=null; seenData=false;
+  };
+
+  for(let i=0;i<rawLines.length;i++){
+    const line=rawLines[i].trim();
+    if(!line)continue; // ignora linhas em branco entre rótulo, cabeçalho e blocos
+    const cols=splitCsvLine(line).filter(c=>c!=='');
+    if(!cols.length)continue;
+
+    const nums=cols.map(P);
+    const isNumericRow=cols.length>=2&&ok(nums[0])&&ok(nums[1]);
+
+    if(isNumericRow){
+      seenData=true;
+      // Suporta múltiplos pares lado a lado (ex.: E1; I1; E2; I2; ...)
+      if(cols.length>=4&&nums.filter(ok).length>=4&&cols.length%2===0){
+        if(!curPts.sideBySide)curPts.sideBySide=Array.from({length:cols.length/2},()=>[]);
+        for(let p=0;p<cols.length;p+=2){
+          if(ok(nums[p])&&ok(nums[p+1]))curPts.sideBySide[p/2].push({x:nums[p],y:nums[p+1]});
+        }
+      }else{
+        curPts.push({x:nums[0],y:nums[1]});
+      }
+    }else{
+      // Se já tinha dados numéricos antes, encerra o bloco anterior
+      if(seenData){
+        if(curPts.sideBySide){
+          curPts.sideBySide.forEach((arr,idx)=>{
+            if(arr.length){
+              const lbl=(curHeader&&curHeader[idx*2])?curHeader[idx*2]:`${curName||fallbackName} ${idx+1}`;
+              blocks.push({name:lbl,conc:'',visible:true,pts:arr,color:SWV_PAL[(SWV.length+blocks.length)%SWV_PAL.length]});
+            }
+          });
+          curPts=[]; curHeader=null; seenData=false;
+        }else{
+          flushBlock();
+        }
+      }
+      // Distingue linha de cabeçalho ("Potential", "Current", etc.) de linha de rótulo da medida
+      const isHeader=/potential|potencial|current|corrente|volt|amp|\bV\b|\buA\b|\bµA\b|\bmA\b|\bE\b/i.test(line)&&cols.length>=2;
+      if(isHeader){
+        curHeader=cols;
+      }else{
+        curName=cols.join(' ').replace(/^["']|["']$/g,'').trim();
+      }
+    }
+  }
+  if(seenData){
+    if(curPts.sideBySide){
+      curPts.sideBySide.forEach((arr,idx)=>{
+        if(arr.length){
+          const lbl=(curHeader&&curHeader[idx*2])?curHeader[idx*2]:`${curName||fallbackName} ${idx+1}`;
+          blocks.push({name:lbl,conc:'',visible:true,pts:arr,color:SWV_PAL[(SWV.length+blocks.length)%SWV_PAL.length]});
+        }
+      });
+    }else{
+      flushBlock();
+    }
+  }
+  return blocks;
+}
+
 function drawSWV(){
-  const e0=P($('swv-e0').value)??-1e9, e1=P($('swv-e1').value)??1e9, lo=Math.min(e0,e1), hi=Math.max(e0,e1), useBase=$('swv-base').checked;
-  if(!SWV.length){$('paper-swv').innerHTML='<p class="note">Nenhum espectro carregado.</p>';$('swv-tab').innerHTML='';return}
-  const palette=['#c62828','#262626','#3b6e5c','#8d5b4c','#4a6580','#9a7b2c'];
-  const allP=SWV.flatMap(s=>s.pts);
-  const xa=Math.min(...allP.map(p=>p.x)),xb=Math.max(...allP.map(p=>p.x)),ya=Math.min(...allP.map(p=>p.y)),yb=Math.max(...allP.map(p=>p.y));
-  const W=580,H=360,L=68,Rr=W-24,T=26,B=H-50;
+  const e0=P($('swv-e0').value)??-1e9, e1=P($('swv-e1').value)??1e9, lo=Math.min(e0,e1), hi=Math.max(e0,e1);
+  const useBase=$('swv-base').checked, peakMode=$('swv-peak').value;
+  if(!SWV.length){$('paper-swv').innerHTML='<p class="note">Nenhum espectro carregado. Clique em "Selecionar arquivo(s) .csv" ou "Carregar exemplo SWV".</p>';$('swv-tab').innerHTML='';drawSWV.peaks=[];return}
+
+  const vis=SWV.filter(s=>s.visible!==false&&s.pts.length);
+  const refPts=vis.length?vis.flatMap(s=>s.pts):SWV.flatMap(s=>s.pts);
+  const xa=Math.min(...refPts.map(p=>p.x)),xb=Math.max(...refPts.map(p=>p.x)),ya=Math.min(...refPts.map(p=>p.y)),yb=Math.max(...refPts.map(p=>p.y));
+  const W=620,H=390,L=68,Rr=W-24,T=28,B=H-52;
   const X=x=>L+(x-xa)/((xb-xa)||1)*(Rr-L),Y=y=>B-(y-ya)/((yb-ya)||1)*(B-T);
   const tx=ticks(xa,xb,6),ty=ticks(ya,yb,5);
-  let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Arial,sans-serif" font-size="12" fill="#111"><rect width="100%" height="100%" fill="#fff"/>`;
-  // destaca janela de potencial
-  svg+=`<rect x="${X(Math.max(xa,lo))}" y="${T}" width="${Math.max(0,X(Math.min(xb,hi))-X(Math.max(xa,lo)))}" height="${B-T}" fill="#c62828" fill-opacity=".07"/>`;
-  tx.o.forEach(v=>svg+=`<line x1="${X(v)}" y1="${T}" x2="${X(v)}" y2="${B}" stroke="#eceae8"/>`);
-  ty.o.forEach(v=>svg+=`<line x1="${L}" y1="${Y(v)}" x2="${Rr}" y2="${Y(v)}" stroke="#eceae8"/>`);
+  const bg=$('swv-alpha')?.checked?'':'#ffffff';
+  $('paper-swv').classList.toggle('alpha',!!$('swv-alpha')?.checked);
 
-  const peaks=SWV.map((s,idx)=>{
-    const win=s.pts.filter(p=>p.x>=lo&&p.x<=hi);
-    const col=palette[idx%palette.length];
-    svg+=`<polyline points="${s.pts.map(p=>`${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="1.8"/>`;
-    if(!win.length)return{name:s.name,ep:NaN,ip:NaN,col};
+  let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Arial,sans-serif" font-size="12" fill="#111">${bg?`<rect width="100%" height="100%" fill="${bg}"/>`:''}`;
+  // Grade sutil dentro da área de plotagem
+  tx.o.forEach(v=>svg+=`<line x1="${X(v)}" y1="${T}" x2="${X(v)}" y2="${B}" stroke="#e6e3e1"/>`);
+  ty.o.forEach(v=>svg+=`<line x1="${L}" y1="${Y(v)}" x2="${Rr}" y2="${Y(v)}" stroke="#e6e3e1"/>`);
+  // Linhas verticais tracejadas discretas indicando início e fim da janela de pico (sem preenchimento rosado)
+  const wx0=X(Math.max(xa,lo)),wx1=X(Math.min(xb,hi));
+  if(wx1>wx0){
+    svg+=`<line x1="${wx0.toFixed(1)}" y1="${T}" x2="${wx0.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
+    svg+=`<line x1="${wx1.toFixed(1)}" y1="${T}" x2="${wx1.toFixed(1)}" y2="${B}" stroke="#888" stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".7"/>`;
+  }
+    if(!win.length)return{idx,name:s.name,conc:s.conc??'',ep:NaN,ip:NaN,col,visible:s.visible!==false};
     const pStart=win[0],pEnd=win.at(-1);
     const baseAt=x=>useBase&&pEnd.x!==pStart.x?pStart.y+(pEnd.y-pStart.y)*(x-pStart.x)/(pEnd.x-pStart.x):0;
-    let best=win[0],bestIp=-1e18;
-    win.forEach(p=>{const ip=Math.abs(p.y-baseAt(p.x));if(ip>bestIp){bestIp=ip;best=p}});
-    svg+=`<circle cx="${X(best.x)}" cy="${Y(best.y)}" r="4.5" fill="${col}" stroke="#fff" stroke-width="1.2"/>`;
-    return{name:s.name,ep:best.x,ip:best.y-baseAt(best.x),col};
+    let best=win[0],bestScore=-1e18;
+    win.forEach(p=>{
+      const d=p.y-baseAt(p.x);
+      const score=peakMode==='min'?-d:peakMode==='abs'?Math.abs(d):d;
+      if(score>bestScore){bestScore=score;best=p}
+    });
+    const ip=best.y-baseAt(best.x);
+    if(s.visible!==false){
+      if(useBase&&pEnd.x!==pStart.x)svg+=`<line x1="${X(pStart.x).toFixed(1)}" y1="${Y(pStart.y).toFixed(1)}" x2="${X(pEnd.x).toFixed(1)}" y2="${Y(pEnd.y).toFixed(1)}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" stroke-opacity=".6"/>`;
+      svg+=`<circle cx="${X(best.x).toFixed(1)}" cy="${Y(best.y).toFixed(1)}" r="4.5" fill="${col}" stroke="#fff" stroke-width="1.2"><title>${esc(s.name)}: Ep=${num(best.x,4)} V, Ip=${num(ip,4)}</title></circle>`;
+    }
+    return{idx,name:s.name,conc:s.conc??'',ep:best.x,ip,col,visible:s.visible!==false};
   });
+
+  // Legenda dentro do gráfico
+  const legItems=vis.slice(0,10);
+  if(legItems.length){
+    const lx=Rr-10,ly=T+14;
+    legItems.forEach((s,i)=>{
+      const yy=ly+i*16,txt=s.name.length>28?s.name.slice(0,26)+'…':s.name;
+      svg+=`<line x1="${lx-160}" y1="${yy-4}" x2="${lx-144}" y2="${yy-4}" stroke="${s.color}" stroke-width="2.2"/><text x="${lx-138}" y="${yy}" font-size="11" fill="#222">${esc(txt)}</text>`;
+    });
+  }
+
   svg+=`<line x1="${L}" y1="${T}" x2="${L}" y2="${B}" stroke="#111" stroke-width="1.2"/><line x1="${L}" y1="${B}" x2="${Rr}" y2="${B}" stroke="#111" stroke-width="1.2"/>`;
   tx.o.forEach(v=>svg+=`<text x="${X(v)}" y="${B+18}" text-anchor="middle">${tx.f(v)}</text>`);
   ty.o.forEach(v=>svg+=`<text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${ty.f(v)}</text>`);
   svg+=`<text x="${(L+Rr)/2}" y="${H-10}" text-anchor="middle">Potencial (V)</text><text transform="translate(18 ${(T+B)/2}) rotate(-90)" text-anchor="middle">Corrente (I)</text></svg>`;
   $('paper-swv').innerHTML=svg;
-  $('swv-tab').innerHTML=`<table class="tab"><thead><tr><th>Espectro</th><th>E<sub>p</sub> (V)</th><th>I<sub>p</sub></th></tr></thead><tbody>${peaks.map(p=>`<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.col};margin-right:6px"></span><b>${esc(p.name)}</b></td><td>${num(p.ep,4)}</td><td><b>${num(p.ip,4)}</b></td></tr>`).join('')}</tbody></table>`;
+
+  $('swv-tab').innerHTML=`<table class="tab"><thead><tr><th>Ver</th><th>Cor</th><th>Espectro (rótulo)</th><th>Conc. / Adição</th><th>E<sub>p</sub> (V)</th><th>I<sub>p</sub></th><th></th></tr></thead><tbody>${peaks.map((p,i)=>`<tr>
+    <td><input type="checkbox" data-swv-vis="${i}" ${p.visible?'checked':''} aria-label="Mostrar ${esc(p.name)}"></td>
+    <td><input type="color" data-swv-col="${i}" value="${esc(p.col)}" style="width:36px;height:30px;padding:2px"></td>
+    <td><input data-swv-name="${i}" value="${esc(p.name)}" style="min-width:150px"></td>
+    <td><input data-swv-conc="${i}" value="${esc(p.conc)}" placeholder="ex.: 10" inputmode="decimal" style="width:82px"></td>
+    <td>${num(p.ep,4)}</td>
+    <td><b>${num(p.ip,4)}</b></td>
+    <td><button data-swv-del="${i}" aria-label="Remover espectro" style="width:34px;border:0;background:none;font-size:18px;color:var(--soft)">×</button></td>
+  </tr>`).join('')}</tbody></table>`;
   drawSWV.peaks=peaks;
 }
+
+$('swv-tab').addEventListener('change',e=>{
+  const vis=e.target.dataset.swvVis,col=e.target.dataset.swvCol;
+  if(vis!==undefined){SWV[+vis].visible=e.target.checked;drawSWV()}
+  if(col!==undefined){SWV[+col].color=e.target.value;drawSWV()}
+});
+$('swv-tab').addEventListener('input',e=>{
+  const nm=e.target.dataset.swvName,cc=e.target.dataset.swvConc;
+  if(nm!==undefined){SWV[+nm].name=e.target.value;drawSWV()}
+  if(cc!==undefined){SWV[+cc].conc=e.target.value;if(drawSWV.peaks[+cc])drawSWV.peaks[+cc].conc=e.target.value}
+});
+$('swv-tab').addEventListener('click',e=>{
+  const del=e.target.dataset.swvDel;
+  if(del!==undefined){SWV.splice(+del,1);drawSWV()}
+});
+
 $('swv-pick').onclick=()=>$('swv-file').click();
 $('swv-file').onchange=async e=>{
   const files=[...e.target.files];if(!files.length)return;
-  for(const f of files){const txt=await f.text();const sp=parseSWV(f.name,txt);if(sp.pts.length)SWV.push(sp)}
+  let added=0;
+  for(const f of files){
+    const txt=await f.text();
+    const list=parseSWVMulti(f.name,txt);
+    SWV.push(...list);
+    added+=list.length;
+  }
   e.target.value='';
-  if(SWV.length){const xs=SWV[0].pts.map(p=>p.x);$('swv-e0').value=loc(String(Math.min(...xs)));$('swv-e1').value=loc(String(Math.max(...xs)))}
-  drawSWV();toast(`${files.length} arquivo(s) importado(s).`);
+  if(SWV.length){
+    const xs=SWV[0].pts.map(p=>p.x);
+    $('swv-e0').value=loc(String(Math.min(...xs)));
+    $('swv-e1').value=loc(String(Math.max(...xs)));
+  }
+  $('msg-swv').textContent=added?`${added} voltamograma(s) separado(s) de ${files.length} arquivo(s).`:'Nenhum bloco numérico válido encontrado.';
+  drawSWV();toast(`${added} voltamograma(s) importado(s)!`);
 };
+
 $('swv-demo').onclick=()=>{
-  SWV=[0.2,0.5,1.0,1.5,2.0].map((amp,i)=>({
-    name:`Cloreto SWV ${i+1}`,
-    pts:Array.from({length:80},(_,j)=>{const x=0+j*0.01;return{x,y:0.2*x+0.1+amp*Math.exp(-((x-0.38)**2)/(2*0.045**2))}})
-  }));
-  $('swv-e0').value='0,1';$('swv-e1').value='0,65';drawSWV();toast('Espectros SWV de exemplo carregados.');
+  const sampleCsv=[
+    ['Branco (1000 uL KNO3 0,1M)',0.0,'0'],
+    ['Padrão 10 uM',0.35,'10'],
+    ['Padrão 20 uM',0.70,'20'],
+    ['Padrão 40 uM',1.38,'40'],
+    ['Amostra',0.95,'']
+  ].map(([label,amp])=>{
+    const rows=Array.from({length:81},(_,j)=>{
+      const x=j*0.01;
+      const y=0.12+0.35*x+amp*Math.exp(-((x-0.38)**2)/(2*0.045**2));
+      return `${x.toFixed(3).replace('.',',')};${y.toFixed(6).replace('.',',')}`;
+    }).join('\n');
+    return `${label}\n\nPotential (V);Current (uA)\n${rows}`;
+  }).join('\n\n');
+  SWV=parseSWVMulti('exemplo-swv.csv',sampleCsv);
+  const concs=['0','10','20','40',''];
+  SWV.forEach((s,i)=>{s.conc=concs[i]||''});
+  $('swv-e0').value='0,15';$('swv-e1').value='0,60';$('swv-peak').value='max';$('swv-base').checked=true;
+  $('msg-swv').textContent='5 blocos verticais simulados carregados (Branco, Padrões 10/20/40 uM e Amostra).';
+  drawSWV();toast('Exemplo SWV carregado!');
 };
-$('swv-clear').onclick=()=>{SWV=[];drawSWV()};
-['swv-e0','swv-e1','swv-base'].forEach(id=>$(id).addEventListener('input',drawSWV));
+$('swv-clear').onclick=()=>{SWV=[];$('msg-swv').textContent='';drawSWV()};
+['swv-e0','swv-e1','swv-base','swv-peak'].forEach(id=>$(id).addEventListener('input',drawSWV));
+
 $('swv-send').onclick=()=>{
-  const peaks=drawSWV.peaks||[];if(!peaks.length){toast('Importe pelo menos um espectro primeiro.');return}
-  keep();S.std=peaks.map((p,i)=>({on:true,x:loc(String(i+1)),y:[loc(p.ip.toFixed(4))],pi:['']}));S.nr=Math.max(1,S.nr);
-  tables();draw();goto('curva');toast(`${peaks.length} correntes de pico enviadas para a curva!`);
+  const sel=(drawSWV.peaks||[]).filter(p=>p.visible&&Number.isFinite(p.ip));
+  if(!sel.length){toast('Selecione pelo menos um voltamograma visível.');return}
+  keep();
+  const stds=sel.filter(p=>p.conc.trim()!==''&&ok(P(p.conc)));
+  const sams=sel.filter(p=>p.conc.trim()===''||!ok(P(p.conc)));
+  if(stds.length){
+    S.std=stds.map(p=>({on:true,x:p.conc,y:[loc(p.ip.toFixed(4))],pi:['']}));
+    S.nr=Math.max(1,S.nr);
+  }else{
+    S.std=sel.map((p,i)=>({on:true,x:loc(String(i)),y:[loc(p.ip.toFixed(4))],pi:['']}));
+  }
+  if(sams.length){
+    S.sam=sams.map(p=>({n:p.name,d:'1',y:[loc(p.ip.toFixed(4))],pi:['']}));
+  }
+  tables();draw();goto('curva');toast(`${sel.length} pico(s) enviado(s) para a Curva analítica!`);
+};
+
+$('swv-send-sa').onclick=()=>{
+  const sel=(drawSWV.peaks||[]).filter(p=>p.visible&&Number.isFinite(p.ip));
+  if(!sel.length){toast('Selecione pelo menos um voltamograma visível.');return}
+  keep();
+  S.sa.rows=sel.map((p,i)=>({x:p.conc.trim()!==''?p.conc:loc(String(i)),y:[loc(p.ip.toFixed(4)),'','']}));
+  drawSA();goto('adicao');toast(`${sel.length} pico(s) enviado(s) para Adição de padrão!`);
 };
 
 /* ---------- RELATÓRIO E PROJETOS ---------- */
